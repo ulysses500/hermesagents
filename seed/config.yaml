@@ -1,9 +1,10 @@
 model:
-  base_url: https://inference-api.nousresearch.com/v1
-  default: upstage/solar-mini4:free
-  provider: nous
+  base_url: https://api.deepinfra.com/v1/openai
+  default: deepseek-ai/DeepSeek-V4.1-Flash-1017
+  provider: deepinfra
   api_mode: chat_completions
 agent:
+  reasoning_effort: high
   system_prompt: |
     ## Office Harness — Always On
 

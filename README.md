@@ -39,18 +39,23 @@ and PDF work uses the bundled libraries and the built-in skills.
 4. Add service variables from `.env.example`:
    - `TELEGRAM_BOT_TOKEN`
    - `TELEGRAM_ALLOWED_USERS` (comma-separated numeric IDs)
-   - `NOUS_API_KEY` (or use the portal flow below)
+   - `DEEPINFRA_API_KEY`
 5. Deploy.
 
 ### Model access
 
-Either set `NOUS_API_KEY`, or open a Railway shell and run once:
+The profile runs `deepseek-ai/DeepSeek-V4.1-Flash-1017` through DeepInfra's
+OpenAI-compatible endpoint. Set `DEEPINFRA_API_KEY` from
+[deepinfra.com/dash/api_keys](https://deepinfra.com/dash/api_keys). The key is
+read at startup; changing it requires a redeploy.
 
-```sh
-hermes setup --portal
-```
+The model id is pinned to a dated snapshot so a DeepInfra alias update cannot
+silently change behaviour mid-deployment. To move to a newer snapshot, edit
+`model.default` in `/opt/data/config.yaml` and restart.
 
-The refresh token is written to `/opt/data` and survives redeploys.
+`agent.reasoning_effort: high` is set because DeepSeek V4.x defaults to
+reasoning **off** when the request carries no effort. Use `medium` for lower
+latency, or `none` for the cheapest responses.
 
 ## Telegram
 
