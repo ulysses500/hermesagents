@@ -57,6 +57,44 @@ silently change behaviour mid-deployment. To move to a newer snapshot, edit
 reasoning **off** when the request carries no effort. Use `medium` for lower
 latency, or `none` for the cheapest responses.
 
+## Web dashboard (optional)
+
+The dashboard is **off by default**. Telegram needs no public port, so leaving it
+off also leaves nothing exposed to the internet.
+
+To turn it on, set these Railway variables and point the public domain at
+**port 9119** (not 8642 — nothing listens there unless the API server is
+enabled):
+
+```
+HERMES_DASHBOARD=1
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=<long random password>
+HERMES_DASHBOARD_BASIC_AUTH_SECRET=<openssl rand -base64 32>
+```
+
+The image already sets `HERMES_DASHBOARD_HOST=0.0.0.0` and
+`HERMES_DASHBOARD_PORT=9119`. A non-loopback bind **fails closed** without an
+auth provider, so all three auth variables are required.
+
+Basic auth is the zero-setup path. For a long-lived public deployment prefer
+OAuth (`HERMES_DASHBOARD_OAUTH_CLIENT_ID`) or set the provider to loopback and
+reach it through a tunnel. The dashboard is an admin console for an agent with
+shell and file access to the volume — treat its credentials accordingly.
+
+### OpenAI-compatible API (optional)
+
+Only if another application needs to call the agent over HTTP:
+
+```
+API_SERVER_ENABLED=true
+API_SERVER_KEY=<long random string>
+```
+
+Target port **8642**. Root `/` returns 404 by design; use `/health`,
+`/v1/models`, `/v1/chat/completions` with `Authorization: Bearer <key>`.
+The seeder warns at boot if this is enabled without a key.
+
 ## Telegram
 
 Create a bot with [@BotFather](https://t.me/BotFather), put the token in
@@ -106,7 +144,11 @@ loses history).
 
 - The repo is private. Do not make it public with the old `office-agent.tar.gz`
   still in history — it contains session history and memories.
+- `TELEGRAM_ALLOWED_USERS` is what stops strangers from driving the bot. Without
+  it the gateway logs `No env user allowlists configured` and denies senders.
 - Rotate `TELEGRAM_BOT_TOKEN` and any model key that has been committed or
   shared.
+- A public Railway domain is scanned within hours. Keep it off unless you need
+  the dashboard or API, and never expose either without auth.
 - The agent's workspace is the only place it writes by default. Approvals are
   `smart`: edits, deletions and outbound actions require confirmation.

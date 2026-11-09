@@ -18,6 +18,11 @@ else
   echo "[seed] existing profile found in $DATA; leaving it untouched"
 fi
 
+if [ -n "${API_SERVER_ENABLED:-}" ] && [ -z "${API_SERVER_KEY:-}" ]; then
+  echo "[seed] WARNING: API_SERVER_ENABLED is set but API_SERVER_KEY is empty;" \
+       "the OpenAI-compatible API on 8642 will accept unauthenticated requests."
+fi
+
 # The entrypoint runs as root; the dispatcher drops to `hermes` (UID 10000).
 chown -R hermes:hermes "$DATA" 2>/dev/null || true
 
