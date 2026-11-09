@@ -1,0 +1,6 @@
+*.tar.gz
+.env
+.env.*
+!.env.example
+*.lock
+**/__pycache__/

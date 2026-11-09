@@ -1,0 +1,10 @@
+.git
+.gitignore
+*.tar.gz
+.env
+*.lock
+**/__pycache__/
+**/*.pyc
+**/.DS_Store
+**/.hub/
+README.md
