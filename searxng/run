@@ -1,0 +1,32 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# SearXNG metasearch, supervised alongside the Hermes gateway.
+#
+# The gateway talks to it over loopback only: SEARXNG_URL=http://127.0.0.1:8888
+# is baked into the image, so nothing here is reachable from outside the
+# container. Settings live on the data volume so they survive redeploys and can
+# be edited without rebuilding.
+set -eu
+
+export HOME=/opt/data
+
+settings="${SEARXNG_SETTINGS_PATH:-/opt/data/searxng/settings.yml}"
+if [ ! -f "$settings" ]; then
+  echo "[searxng] no settings file at $settings; refusing to start" >&2
+  exit 0
+fi
+
+export SEARXNG_SETTINGS_PATH="$settings"
+export PYTHONPATH=/opt/searxng
+
+# granian serves the WSGI app; these mirror upstream's container defaults.
+export GRANIAN_INTERFACE=wsgi
+export GRANIAN_HOST=127.0.0.1
+export GRANIAN_PORT=8888
+export GRANIAN_WEBSOCKETS=false
+export GRANIAN_PROCESS_NAME=searxng
+export GRANIAN_BLOCKING_THREADS=4
+export GRANIAN_BLOCKING_THREADS_IDLE_TIMEOUT=5m
+
+cd /opt/searxng
+exec /command/s6-setuidgid hermes /opt/searxng/.venv/bin/granian searx.webapp:app

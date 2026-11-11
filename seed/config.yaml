@@ -31,7 +31,7 @@ agent:
 
     Stop and ask when: an input or credential is missing, a legal/tax/financial term is ambiguous, an action is
     destructive and unapproved, a number cannot be reconciled, or the request falls outside the five office domains.
-_config_version: 52
+_config_version: 53
 telemetry:
   shared_metrics:
     enabled: false
@@ -42,6 +42,11 @@ approvals:
 platforms:
   telegram:
     enabled: true
+web:
+  # SearXNG runs beside the gateway in this image on 127.0.0.1:8888.
+  search_backend: searxng
+  # Never silently fall back to third-party keyless search tiers.
+  keyless_fallback: false
 display:
   in_app_tips: false
   in_app_tours: false

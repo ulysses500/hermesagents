@@ -1,0 +1,6 @@
+# Shell scripts are executed inside Linux containers. A Windows checkout with
+# core.autocrlf=true would turn LF into CRLF and break the shebang with
+# "./run: bad interpreter". Force LF for anything a container executes.
+* text=auto eol=lf
+*.sh text eol=lf
+Dockerfile text eol=lf

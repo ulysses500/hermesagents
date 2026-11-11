@@ -1,0 +1,10 @@
+#!/command/with-contenv sh
+# shellcheck shell=sh
+# Companion to ./run.
+#
+# ./run exits 0 when the settings file is missing, which would otherwise make
+# s6-supervise restart it in a tight loop. Exit 125 is s6's "permanent failure,
+# do not restart" marker. Any other exit is a genuine crash and gets restarted.
+settings="${SEARXNG_SETTINGS_PATH:-/opt/data/searxng/settings.yml}"
+[ -f "$settings" ] || exit 125
+exit 0

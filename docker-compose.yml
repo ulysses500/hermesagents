@@ -1,0 +1,28 @@
+# office-agent + SearXNG in one container.
+#
+#   cp .env.example .env      # fill in the values
+#   docker compose up -d --build
+#
+# The only published port is the dashboard. Telegram uses outbound long
+# polling; SearXNG listens on loopback inside the container.
+services:
+  office-agent:
+    build:
+      context: .
+      args:
+        # Bump to pick up a newer SearXNG; see the ARG in the Dockerfile.
+        SEARXNG_REF: ${SEARXNG_REF:-57ff753ad416b7bf27e59d72ae8c7cac93b56be4}
+    image: ${OFFICE_AGENT_IMAGE:-office-agent:local}
+    container_name: office-agent
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HERMES_DASHBOARD: "1"
+    volumes:
+      - office-agent-data:/opt/data
+    ports:
+      - "9119:9119"
+
+volumes:
+  office-agent-data:

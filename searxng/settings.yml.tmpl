@@ -1,0 +1,37 @@
+# SearXNG settings for the office-agent image.
+#
+# The seeder copies this template to /opt/data/searxng/settings.yml on boot and
+# replaces __SEARXNG_SECRET__ with a random value. Edit the copy on the volume
+# to add or disable engines; it survives redeploys.
+use_default_settings:
+  engines:
+    # Onion engines need Tor; without it they fail to register and log noise on
+    # every start. Remove them instead of merely disabling: SearXNG still loads
+    # disabled engines.
+    remove:
+      - ahmia
+      - torch
+
+general:
+  instance_name: "office-agent"
+  enable_metrics: false
+
+search:
+  safe_search: 0
+  # json is required: the Hermes web-searxng provider calls /search?format=json
+  formats:
+    - html
+    - json
+
+server:
+  # Loopback only — the gateway is the sole client.
+  bind_address: "127.0.0.1"
+  port: 8888
+  limiter: false
+  public_instance: false
+  image_proxy: false
+  secret_key: "__SEARXNG_SECRET__"
+
+outgoing:
+  request_timeout: 6.0
+  max_request_timeout: 12.0
