@@ -22,9 +22,14 @@ docker compose logs -f
 
 Dashboard: <http://localhost:9119> — the credentials from `.env`.
 
+**Setting up another machine?** See [SETUP.md](SETUP.md) for the per-OS steps,
+the private-clone credentials, verification commands, and moving data between
+hosts.
+
 ## Contents
 
 ```
+SETUP.md                per-machine install guide (macOS, Windows, Ubuntu)
 Dockerfile              Hermes base + SearXNG builder stage + s6 wiring
 docker-compose.yml      one service, named volume, dashboard port
 seed/                   sanitized profile: SOUL, config, skills, workspace
@@ -116,10 +121,11 @@ docker compose down -v
 The seeder only writes when `/opt/data/SOUL.md` is absent, so redeploys and
 image upgrades keep your data.
 
-## Multi-arch and registry
+## Multi-arch and registry (optional)
 
-The base image publishes amd64 and arm64. Build both and push to a registry so
-any machine can pull the same tag:
+The default workflow needs no registry: each machine clones the repo and builds
+for its own architecture. Publishing to a registry only saves the build step
+when you have several machines.
 
 ```sh
 echo "$GITHUB_TOKEN" | docker login ghcr.io -u <user> --password-stdin
@@ -130,12 +136,12 @@ docker buildx build --platform linux/amd64,linux/arm64 \
 Then on any host:
 
 ```sh
-OFFICE_AGENT_IMAGE=ghcr.io/<user>/hermesagents:1.0 docker compose up -d
+OFFICE_AGENT_IMAGE=ghcr.io/<user>/hermesagents:1.0 docker compose up -d --no-build
 ```
 
-`buildx` uses QEMU to build the non-native architecture; expect the amd64 build
-on an Apple Silicon Mac to take a few minutes. If you only ever run on one
-machine, `docker compose up -d --build` is enough and no registry is involved.
+`buildx` uses QEMU to build the non-native architecture, so the image you never
+booted is the one you cannot vouch for. `--no-build` matters: the compose file
+carries a `build:` section, and `up -d` alone may try to build instead of pull.
 
 ## Platform notes
 
