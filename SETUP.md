@@ -73,22 +73,29 @@ The container restarts on crash and on reboot (`restart: unless-stopped`). A
 plain `docker compose up -d` on later boots reuses the cached image; only
 `--build` rebuilds it.
 
-## 4. Log in and change the password
+## 4. Log in and finish setup
 
-First boot creates `admin` / `admin` in the volume's `config.yaml`. Change it
-immediately:
+First boot creates `admin` / `admin` in the volume's `config.yaml`. Log in at
+<http://localhost:9119> and a **Finish setting up** popup asks for:
+
+| Field | Saved to |
+|---|---|
+| Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY` |
+| Username + password | `/opt/data/config.yaml` → `dashboard.basic_auth` |
+
+The password is hashed with scrypt before it is written, the session-signing
+key is rotated (so other browser sessions are logged out), and the dashboard
+restarts once — about a minute — to apply it. The popup does not come back.
+
+**Later** dismisses it for the current browser session only; it reappears next
+time until both values are set. You can also change the password from a shell:
 
 ```sh
 docker exec -it office-agent set-dashboard-password
 ```
 
-That hashes the new password with scrypt, stores only the hash, rotates the
-session-signing key (so old browser sessions are logged out), and restarts just
-the dashboard. The gateway keeps running.
-
-Hermes has no in-browser password change, and the credentials are deliberately
-not in `.env` — an env value would silently override the stored hash and make
-your change appear to do nothing.
+The credentials are deliberately not in `.env` — an env value would silently
+override the stored hash and make your change appear to do nothing.
 
 ## 5. Configure the agent
 

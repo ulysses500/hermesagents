@@ -21,14 +21,20 @@ docker compose logs -f
 ```
 
 Dashboard: <http://localhost:9119> — login `admin` / `admin` on first boot.
+A **Finish setting up** popup then asks for the model key and a new dashboard
+username/password, and says where each one is stored:
 
-Then configure everything in the browser, no file editing required:
+| Field | Saved to |
+|---|---|
+| Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY` |
+| Username + password | `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
 
-- **Env** page → `DEEPINFRA_API_KEY`
-- **Channels → Telegram** → your bot token and who may use it
+Both live in the data volume and survive restarts. The popup stops appearing
+once both are set. **Later** dismisses it for the current browser session.
+Telegram (or anything else) is configured afterwards on the dashboard's
+**Channels** and **Env** pages.
 
-Both land in the data volume and survive restarts. Change the dashboard
-password with:
+Change the password later without the popup:
 
 ```sh
 docker exec -it office-agent set-dashboard-password
@@ -50,6 +56,7 @@ docker-compose.yml      one service, named volume, dashboard port
 seed/                   sanitized profile: SOUL, config, skills, workspace
 seed-and-run.sh         seeds /opt/data on first boot, then execs the image
 dashboard-auth.py       edits dashboard.basic_auth in config.yaml (no PyYAML)
+plugins/onboarding/     first-run popup's backend route + injected UI assets
 set-dashboard-password  docker exec helper to rotate the dashboard password
 searxng/                s6 service (run, finish, type, deps) + settings template
 .gitattributes          LF for shell scripts (Windows checkouts)
@@ -178,8 +185,9 @@ carries a `build:` section, and `up -d` alone may try to build instead of pull.
 
 - The dashboard is published on `127.0.0.1:9119` only, and its first-boot
   login is `admin`/`admin` — defensible precisely because nothing off-machine
-  can reach it. Change the password (`docker exec -it office-agent
-  set-dashboard-password`) before switching the port to `9119:9119` for LAN
+  can reach it. The first-run popup asks for a new password; if you skip it
+  with **Later**, rotate it with `docker exec -it office-agent
+  set-dashboard-password` before switching the port to `9119:9119` for LAN
   access, and never expose it to the internet without TLS.
 - Keep `TELEGRAM_ALLOWED_USERS` set. The agent has shell and file access to the
   volume; anyone who can message it can use those tools within the approval

@@ -186,7 +186,7 @@ def cmd_ensure(config: str, username: str, password: str) -> int:
     return 10
 
 
-def cmd_set_password(config: str, password: str) -> int:
+def cmd_set_password(config: str, password: str, username: str = "") -> int:
     with open(config, encoding="utf-8") as fh:
         lines = fh.readlines()
 
@@ -197,6 +197,8 @@ def cmd_set_password(config: str, password: str) -> int:
     # at rest defeats the point of storing a hash.
     drop_child(lines, basic, len(INDENT), "password")
     set_child(lines, basic, len(INDENT), "password_hash", hash_password(password))
+    if username:
+        set_child(lines, basic, len(INDENT), "username", username)
 
     # Rotating the signing key logs every existing browser session out, so a
     # changed password cannot be bypassed by an old cookie.
@@ -207,11 +209,58 @@ def cmd_set_password(config: str, password: str) -> int:
     return 0
 
 
+def read_basic_auth(lines: list[str]) -> dict:
+    """Current dashboard block as plain values, for status reporting."""
+    dash = find_key(lines, 0, len(lines), 0, "dashboard")
+    if dash == -1:
+        return {}
+    end = block_end(lines, dash, 0)
+    basic = find_key(lines, dash + 1, end, len(INDENT), "basic_auth")
+    if basic == -1:
+        return {}
+    out: dict[str, str] = {}
+    for i in range(basic + 1, block_end(lines, basic, len(INDENT))):
+        line = lines[i]
+        if is_ignorable(line) or indent_of(line) != 2 * len(INDENT):
+            continue
+        key, _, value = line.strip().partition(":")
+        out[key.strip()] = value.strip()
+    return out
+
+
+def cmd_status(config: str) -> int:
+    import json
+
+    try:
+        with open(config, encoding="utf-8") as fh:
+            lines = fh.readlines()
+    except OSError:
+        print(json.dumps({"username": "", "password_is_default": False, "has_hash": False}))
+        return 0
+
+    block = read_basic_auth(lines)
+    print(
+        json.dumps(
+            {
+                "username": block.get("username", ""),
+                # The seeder writes the password in plaintext; rotating it
+                # replaces that with a hash. Plaintext therefore means
+                # "never changed" without needing to reverse anything.
+                "password_is_default": bool(block.get("password"))
+                and not bool(block.get("password_hash")),
+                "has_hash": bool(block.get("password_hash")),
+                "has_secret": bool(block.get("secret")),
+            }
+        )
+    )
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("command", choices=("ensure", "set-password"))
+    parser.add_argument("command", choices=("ensure", "set-password", "status"))
     parser.add_argument("--config", required=True)
-    parser.add_argument("--username", default="admin")
+    parser.add_argument("--username", default="")
     parser.add_argument("--password", default="admin")
     args = parser.parse_args(argv)
 
@@ -220,8 +269,10 @@ def main(argv: list[str]) -> int:
         return 1
 
     if args.command == "ensure":
-        return cmd_ensure(args.config, args.username, args.password)
-    return cmd_set_password(args.config, args.password)
+        return cmd_ensure(args.config, args.username or "admin", args.password)
+    if args.command == "status":
+        return cmd_status(args.config)
+    return cmd_set_password(args.config, args.password, args.username)
 
 
 if __name__ == "__main__":

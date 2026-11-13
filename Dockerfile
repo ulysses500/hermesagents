@@ -62,6 +62,14 @@ COPY searxng/finish /etc/s6-overlay/s6-rc.d/searxng/finish
 COPY searxng/type /etc/s6-overlay/s6-rc.d/searxng/type
 COPY searxng/dependencies.d/base /etc/s6-overlay/s6-rc.d/searxng/dependencies.d/base
 
+# First-run setup prompt: a bundled dashboard plugin (backend API) plus the
+# overlay script the patch below injects into the SPA shell. Bundled plugins are
+# trusted and mounted automatically; see _plugin_api_mount_skip_reason.
+COPY plugins/onboarding /opt/hermes/plugins/onboarding
+COPY plugins/onboarding/dashboard/onboarding.js \
+     plugins/onboarding/dashboard/onboarding.css \
+     /opt/hermes/hermes_cli/web_dist/assets/
+
 # Strip CR so a Windows checkout with core.autocrlf=true cannot break the
 # shell scripts ("./run: bad interpreter").
 RUN chmod 0755 \
@@ -78,6 +86,27 @@ RUN chmod 0755 \
         /etc/s6-overlay/s6-rc.d/searxng/finish \
  && touch /etc/s6-overlay/s6-rc.d/user/contents.d/searxng \
  && chown -R hermes:hermes /opt/searxng
+
+# The SPA shell has no plugin hook for on-load UI, so the prompt is a plain
+# script tag appended to the one HTML file the dashboard serves. Written in
+# Python rather than sed so a future shell that renames or reformats </body>
+# fails the build loudly instead of silently dropping the prompt.
+RUN /usr/bin/python3 - <<'PY'
+from pathlib import Path
+
+index = Path("/opt/hermes/hermes_cli/web_dist/index.html")
+html = index.read_text(encoding="utf-8")
+if "onboarding.js" in html:
+    raise SystemExit(0)
+if "</body>" not in html:
+    raise SystemExit("index.html has no </body>; the setup prompt cannot be injected")
+
+inject = (
+    '    <link rel="stylesheet" href="/assets/onboarding.css" />\n'
+    '    <script src="/assets/onboarding.js" defer></script>\n'
+)
+index.write_text(html.replace("</body>", inject + "  </body>"), encoding="utf-8")
+PY
 
 # Dashboard: on by default (the seeder creates admin/admin, changeable with
 # `set-dashboard-password`). It still fails closed without an auth provider.

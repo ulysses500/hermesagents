@@ -1,0 +1,12 @@
+{
+  "name": "onboarding",
+  "label": "Setup",
+  "description": "First-run prompt for the model key and the dashboard login",
+  "icon": "Wand",
+  "version": "1.0.0",
+  "tab": {
+    "path": "/setup",
+    "hidden": true
+  },
+  "api": "plugin_api.py"
+}

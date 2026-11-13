@@ -1,0 +1,199 @@
+/* Styles for the first-run setup prompt (onboarding.js). Scoped under .hs- so
+   nothing leaks into the dashboard's own stylesheet. */
+
+.hs-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2147483000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: rgba(8, 8, 12, 0.62);
+  backdrop-filter: blur(3px);
+  font-family: ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+.hs-card {
+  width: 100%;
+  max-width: 460px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  box-sizing: border-box;
+  padding: 26px 26px 20px;
+  border-radius: 14px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: #16161a;
+  color: #e8e8ec;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+  font-size: 14px;
+  line-height: 1.45;
+}
+
+.hs-title {
+  margin: 0 0 6px;
+  font-size: 18px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.hs-subtitle {
+  margin: 0 0 18px;
+  color: #9d9daa;
+  font-size: 13px;
+}
+
+.hs-form {
+  display: block;
+}
+
+.hs-field {
+  margin-bottom: 14px;
+}
+
+.hs-group {
+  margin: 4px 0 14px;
+  padding: 14px 0 0;
+  border: 0;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
+}
+
+.hs-legend {
+  padding: 0;
+  margin-bottom: 10px;
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #8a8a99;
+}
+
+.hs-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.hs-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: #0f0f13;
+  color: inherit;
+  font: inherit;
+  outline: none;
+}
+
+.hs-input:focus {
+  border-color: #6d6df0;
+  box-shadow: 0 0 0 3px rgba(109, 109, 240, 0.18);
+}
+
+.hs-hint {
+  margin: 5px 0 0;
+  font-size: 11.5px;
+  color: #83838f;
+  word-break: break-word;
+}
+
+.hs-error {
+  margin: 4px 0 10px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(220, 60, 60, 0.14);
+  border: 1px solid rgba(220, 60, 60, 0.4);
+  color: #ffb4b4;
+  font-size: 12.5px;
+}
+
+.hs-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+  margin-top: 6px;
+}
+
+.hs-btn {
+  padding: 8px 16px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.hs-btn-primary {
+  background: #6d6df0;
+  color: #fff;
+}
+
+.hs-btn-primary:hover {
+  background: #7d7df5;
+}
+
+.hs-btn-primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.hs-btn-ghost {
+  background: transparent;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #c9c9d4;
+}
+
+.hs-btn-ghost:hover {
+  background: rgba(255, 255, 255, 0.06);
+}
+
+.hs-progress {
+  margin-top: 4px;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+}
+
+.hs-progress-fill {
+  height: 100%;
+  width: 40%;
+  border-radius: 999px;
+  background: #6d6df0;
+  animation: hs-slide 1.4s ease-in-out infinite;
+}
+
+@keyframes hs-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}
+
+@media (prefers-color-scheme: light) {
+  .hs-card {
+    background: #fff;
+    color: #1c1c22;
+    border-color: rgba(0, 0, 0, 0.12);
+    box-shadow: 0 24px 60px rgba(0, 0, 0, 0.25);
+  }
+  .hs-subtitle,
+  .hs-hint {
+    color: #61616e;
+  }
+  .hs-input {
+    background: #f7f7fa;
+    border-color: rgba(0, 0, 0, 0.16);
+  }
+  .hs-group {
+    border-top-color: rgba(0, 0, 0, 0.1);
+  }
+  .hs-btn-ghost {
+    border-color: rgba(0, 0, 0, 0.18);
+    color: #3a3a44;
+  }
+}
