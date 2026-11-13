@@ -14,17 +14,28 @@ container
 ## Quick start
 
 ```sh
-$EDITOR .env          # fill in DEEPINFRA_API_KEY and TELEGRAM_BOT_TOKEN
+git clone https://github.com/ulysses500/hermesagents.git
+cd hermesagents
 docker compose up -d --build
 docker compose logs -f
 ```
 
 Dashboard: <http://localhost:9119> — login `admin` / `admin` on first boot.
-Change it with:
+
+Then configure everything in the browser, no file editing required:
+
+- **Env** page → `DEEPINFRA_API_KEY`
+- **Channels → Telegram** → your bot token and who may use it
+
+Both land in the data volume and survive restarts. Change the dashboard
+password with:
 
 ```sh
 docker exec -it office-agent set-dashboard-password
 ```
+
+`.env` is committed with empty values, so it is there if you prefer to set the
+keys before starting (`$EDITOR .env`, then `docker compose up -d --force-recreate`).
 
 **Setting up another machine?** See [SETUP.md](SETUP.md) for the per-OS steps,
 the private-clone credentials, verification commands, and moving data between
@@ -63,21 +74,24 @@ an open metasearch proxy.
 ## Telegram
 
 Create a **dedicated** bot with [@BotFather](https://t.me/BotFather) (`/newbot`)
-and put the token in `TELEGRAM_BOT_TOKEN`.
+and enter the token on the dashboard's **Channels → Telegram** page (which has
+a Test button), or put it in `TELEGRAM_BOT_TOKEN` before starting.
 
 A bot can only be polled by one process at a time. If your host already runs a
 Hermes gateway with the same token, messages will land on whichever process wins
 the race — the classic "it answered twice, then went silent". Use a second bot,
 or stop the other gateway.
 
-Get your numeric ID from [@userinfobot](https://t.me/userinfobot) and put it in
-`TELEGRAM_ALLOWED_USERS` (comma-separated for several people). Without it the
-bot denies every sender and logs `No env user allowlists configured`.
+Get your numeric ID from [@userinfobot](https://t.me/userinfobot) and set it as
+the allowed user (`TELEGRAM_ALLOWED_USERS`, comma-separated for several
+people). Without it the bot denies every sender and logs `No env user
+allowlists configured`.
 
 ## Model access
 
 `deepseek-ai/DeepSeek-V4.1-Flash-1017` via DeepInfra's OpenAI-compatible
-endpoint. Set `DEEPINFRA_API_KEY`; the key is read at startup.
+endpoint. Set `DEEPINFRA_API_KEY` on the dashboard's **Env** page, or in `.env`
+before starting.
 
 The model id is pinned to a dated snapshot so an alias update cannot silently
 change behaviour. `agent.reasoning_effort: high` is set because DeepSeek V4.x

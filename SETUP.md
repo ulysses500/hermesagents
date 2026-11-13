@@ -39,50 +39,41 @@ gh auth login
 gh repo clone ulysses500/hermesagents
 ```
 
-## 3. Configure
+## 3. Build and start
 
 ```sh
 cd hermesagents
-$EDITOR .env
-```
-
-`.env` ships with the repo, so there is nothing to copy. Fill in:
-
-| Variable | Where it comes from |
-|---|---|
-| `DEEPINFRA_API_KEY` | <https://deepinfra.com/dash/api_keys> |
-| `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) → `/newbot` |
-| `TELEGRAM_ALLOWED_USERS` | your numeric ID, from [@userinfobot](https://t.me/userinfobot) |
-
-Leave anything empty and the matching feature stays off, with a warning in the
-log. The dashboard does **not** use `.env` — see step 5.
-
-## 4. Build and start
-
-```sh
 docker compose up -d --build
 docker compose logs -f
 ```
 
-Look for these lines in the log:
+Nothing needs configuring first: `.env` ships with the repo (values empty), and
+the container boots without it being filled in. Look for these lines:
 
 ```
 [seed] first boot: installing office-agent profile into /opt/data
 [seed] creating /opt/data/searxng/settings.yml
-[seed] dashboard login: admin/admin (change it with: docker exec ...)
+[seed] dashboard login created: admin/admin
+[seed] WARNING: TELEGRAM_BOT_TOKEN is empty — the Telegram bot will not start.
+[seed] WARNING: DEEPINFRA_API_KEY is empty — the agent has no model access.
 s6-rc: info: service searxng successfully started
-HERMES_DASHBOARD_READY port=9119
 ```
+
+Those two warnings are expected on a fresh install — you supply the values in
+step 5. SearXNG is already working at this point.
 
 Then open <http://localhost:9119>. The port is published on `127.0.0.1`, so it
 is reachable from this machine only — use `ssh -L 9119:127.0.0.1:9119` from
 another host, or change the `ports:` line for LAN access.
 
+Give the dashboard **about a minute** on first start. It answers nothing until
+its process finishes coming up, which is normal, not a failure.
+
 The container restarts on crash and on reboot (`restart: unless-stopped`). A
 plain `docker compose up -d` on later boots reuses the cached image; only
 `--build` rebuilds it.
 
-## 5. Dashboard login
+## 4. Log in and change the password
 
 First boot creates `admin` / `admin` in the volume's `config.yaml`. Change it
 immediately:
@@ -98,6 +89,41 @@ the dashboard. The gateway keeps running.
 Hermes has no in-browser password change, and the credentials are deliberately
 not in `.env` — an env value would silently override the stored hash and make
 your change appear to do nothing.
+
+## 5. Configure the agent
+
+Two ways. The dashboard needs nothing but a browser.
+
+### Option A — in the dashboard (no file editing)
+
+| Page | What to set |
+|---|---|
+| **Env** | `DEEPINFRA_API_KEY` — get one at <https://deepinfra.com/dash/api_keys> |
+| **Channels → Telegram** | the bot token from [@BotFather](https://t.me/BotFather), and who may use it |
+
+Both write into the data volume (`/opt/data/.env` and the profile config), so
+they survive restarts and redeploys. The Channels page has a **Test** button
+that validates the token before you rely on it.
+
+If the Test button passes but the bot stays silent, restart the gateway so it
+picks up the token: `docker compose restart`.
+
+### Option B — in `.env`, before starting
+
+```sh
+$EDITOR .env
+docker compose up -d --force-recreate
+```
+
+| Variable | Where it comes from |
+|---|---|
+| `DEEPINFRA_API_KEY` | <https://deepinfra.com/dash/api_keys> |
+| `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) → `/newbot` |
+| `TELEGRAM_ALLOWED_USERS` | your numeric ID, from [@userinfobot](https://t.me/userinfobot) |
+
+`.env` values are injected as container environment variables. Hermes reads its
+own `/opt/data/.env` with `override=True`, so once you configure through the
+dashboard, that volume copy wins over anything left in `.env`.
 
 ## 6. Verify
 
@@ -122,7 +148,7 @@ results still come back from the remaining engines.
 |---|---|---|
 | Image | same Dockerfile | built locally for its own architecture |
 | `.env` | DeepInfra key | **bot token**, unless only one machine runs at a time |
-| Dashboard password | — | per volume; set it on each machine |
+| Dashboard-configured values | — | stored in that machine's volume, so each machine is set up separately |
 | Storage | — | its own `office-agent-data` volume |
 | Data | — | sessions, files and memories do not sync |
 
@@ -184,6 +210,7 @@ rather than converting in place, or run
 
 **Bot answers nothing**
 Check `docker logs office-agent 2>&1 | grep -i telegram`. `No bot token
-configured` means `.env` is not being read; `No env user allowlists
-configured` means `TELEGRAM_ALLOWED_USERS` is empty — the gateway denies every
-sender by default.
+configured` means the token reached neither `.env` nor the dashboard's Channels
+page; `No env user allowlists configured` means the allowed-user list is empty
+— the gateway denies every sender by default. After saving a token in the
+dashboard, `docker compose restart` so the gateway picks it up.
