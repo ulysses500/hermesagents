@@ -14,13 +14,17 @@ container
 ## Quick start
 
 ```sh
-cp .env.example .env
-# fill in DEEPINFRA_API_KEY, TELEGRAM_BOT_TOKEN, the dashboard auth values
+$EDITOR .env          # fill in DEEPINFRA_API_KEY and TELEGRAM_BOT_TOKEN
 docker compose up -d --build
 docker compose logs -f
 ```
 
-Dashboard: <http://localhost:9119> — the credentials from `.env`.
+Dashboard: <http://localhost:9119> — login `admin` / `admin` on first boot.
+Change it with:
+
+```sh
+docker exec -it office-agent set-dashboard-password
+```
 
 **Setting up another machine?** See [SETUP.md](SETUP.md) for the per-OS steps,
 the private-clone credentials, verification commands, and moving data between
@@ -34,9 +38,11 @@ Dockerfile              Hermes base + SearXNG builder stage + s6 wiring
 docker-compose.yml      one service, named volume, dashboard port
 seed/                   sanitized profile: SOUL, config, skills, workspace
 seed-and-run.sh         seeds /opt/data on first boot, then execs the image
+dashboard-auth.py       edits dashboard.basic_auth in config.yaml (no PyYAML)
+set-dashboard-password  docker exec helper to rotate the dashboard password
 searxng/                s6 service (run, finish, type, deps) + settings template
 .gitattributes          LF for shell scripts (Windows checkouts)
-.env.example            every variable the stack reads
+.env                    tracked, all values empty: fill in before starting
 railway.toml            legacy: still valid if deployed to Railway
 ```
 
@@ -48,7 +54,7 @@ credentials. Those live in the volume at runtime.
 | Process | Listens | Reachable from |
 |---|---|---|
 | gateway | — (outbound long polling) | nowhere |
-| dashboard | `0.0.0.0:9119` | host via published port |
+| dashboard | `0.0.0.0:9119` | this machine only (`127.0.0.1:9119`) |
 | SearXNG | `127.0.0.1:8888` | the gateway only |
 
 SearXNG is intentionally not exposed. Publishing `8888` would hand the internet
@@ -156,10 +162,11 @@ carries a `build:` section, and `up -d` alone may try to build instead of pull.
 
 ## Security
 
-- Dashboard auth is mandatory on the `0.0.0.0` bind; it fails closed without a
-  provider. Basic auth over plain HTTP is acceptable on a trusted LAN, not on
-  the open internet — use an SSH tunnel (`ssh -L 9119:127.0.0.1:9119`) or a
-  TLS-terminating reverse proxy.
+- The dashboard is published on `127.0.0.1:9119` only, and its first-boot
+  login is `admin`/`admin` — defensible precisely because nothing off-machine
+  can reach it. Change the password (`docker exec -it office-agent
+  set-dashboard-password`) before switching the port to `9119:9119` for LAN
+  access, and never expose it to the internet without TLS.
 - Keep `TELEGRAM_ALLOWED_USERS` set. The agent has shell and file access to the
   volume; anyone who can message it can use those tools within the approval
   policy.

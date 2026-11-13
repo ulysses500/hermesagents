@@ -50,6 +50,8 @@ FROM nousresearch/hermes-agent:stable
 # because a bind-mounted volume would hide anything baked into /opt/data.
 COPY --chown=hermes:hermes seed/ /opt/seed/
 COPY seed-and-run.sh /usr/local/bin/seed-and-run.sh
+COPY dashboard-auth.py /usr/local/bin/dashboard-auth.py
+COPY set-dashboard-password /usr/local/bin/set-dashboard-password
 
 # SearXNG runtime, its settings template, and the s6 longrun that supervises it.
 COPY --from=searxng /opt/searxng /opt/searxng
@@ -64,17 +66,21 @@ COPY searxng/dependencies.d/base /etc/s6-overlay/s6-rc.d/searxng/dependencies.d/
 # shell scripts ("./run: bad interpreter").
 RUN chmod 0755 \
         /usr/local/bin/seed-and-run.sh \
+        /usr/local/bin/dashboard-auth.py \
+        /usr/local/bin/set-dashboard-password \
         /etc/s6-overlay/s6-rc.d/searxng/run \
         /etc/s6-overlay/s6-rc.d/searxng/finish \
  && sed -i 's/\r$//' \
         /usr/local/bin/seed-and-run.sh \
+        /usr/local/bin/dashboard-auth.py \
+        /usr/local/bin/set-dashboard-password \
         /etc/s6-overlay/s6-rc.d/searxng/run \
         /etc/s6-overlay/s6-rc.d/searxng/finish \
  && touch /etc/s6-overlay/s6-rc.d/user/contents.d/searxng \
  && chown -R hermes:hermes /opt/searxng
 
-# Dashboard: opt-in via HERMES_DASHBOARD=1; needs one auth provider or it
-# fails closed on the 0.0.0.0 bind. SearXNG is always on and loopback-only.
+# Dashboard: on by default (the seeder creates admin/admin, changeable with
+# `set-dashboard-password`). It still fails closed without an auth provider.
 ENV HERMES_DASHBOARD_HOST=0.0.0.0 \
     HERMES_DASHBOARD_PORT=9119 \
     SEARXNG_URL=http://127.0.0.1:8888 \

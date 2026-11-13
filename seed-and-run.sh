@@ -35,9 +35,33 @@ if [ ! -f "$DATA/searxng/limiter.toml" ] && [ -f /opt/searxng-defaults/limiter.t
   cp /opt/searxng-defaults/limiter.toml "$DATA/searxng/limiter.toml"
 fi
 
+# Dashboard credentials live in the volume's config.yaml, not in .env: Hermes
+# reads dashboard.basic_auth from there, stores the password as a scrypt hash,
+# and offers no runtime way to change it. Seeding admin/admin lets the dashboard
+# work on a fresh clone; `set-dashboard-password` rotates it in place.
+if [ -f "$DATA/config.yaml" ] && [ -x /usr/local/bin/dashboard-auth.py ]; then
+  if /usr/bin/python3 /usr/local/bin/dashboard-auth.py ensure \
+       --config "$DATA/config.yaml" --username admin --password admin; then
+    echo "[seed] dashboard login created: admin/admin"
+    echo "[seed] change it with: docker exec -it office-agent set-dashboard-password"
+  fi
+fi
+
 if [ -n "${API_SERVER_ENABLED:-}" ] && [ -z "${API_SERVER_KEY:-}" ]; then
   echo "[seed] WARNING: API_SERVER_ENABLED is set but API_SERVER_KEY is empty;" \
        "the OpenAI-compatible API on 8642 will accept unauthenticated requests."
+fi
+
+# A committed .env makes a clone start cleanly but can also start *empty*, in
+# which case the agent silently never answers. Say exactly what is missing and
+# how to fix it, rather than leaving the operator staring at a quiet bot.
+if [ -z "${TELEGRAM_BOT_TOKEN:-}" ]; then
+  echo "[seed] WARNING: TELEGRAM_BOT_TOKEN is empty — the Telegram bot will not start."
+  echo "[seed]          Edit .env in the repo root, then: docker compose up -d --force-recreate"
+fi
+if [ -z "${DEEPINFRA_API_KEY:-}" ]; then
+  echo "[seed] WARNING: DEEPINFRA_API_KEY is empty — the agent has no model access."
+  echo "[seed]          Edit .env in the repo root, then: docker compose up -d --force-recreate"
 fi
 
 # The entrypoint runs as root; the dispatcher drops to `hermes` (UID 10000).

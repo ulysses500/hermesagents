@@ -1,9 +1,10 @@
 *.tar.gz
-.env
-.env.*
-!.env.example
 *.lock
 **/__pycache__/
 
 # macOS metadata
 **/.DS_Store
+
+# .env is committed with empty values so a clone is immediately runnable.
+# A populated copy must never be committed.
+!.env

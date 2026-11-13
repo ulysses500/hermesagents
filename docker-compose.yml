@@ -1,6 +1,7 @@
 # office-agent + SearXNG in one container.
 #
-#   cp .env.example .env      # fill in the values
+#   git clone ... && cd hermesagents
+#   $EDITOR .env            # fill in the keys
 #   docker compose up -d --build
 #
 # The only published port is the dashboard. Telegram uses outbound long
@@ -16,13 +17,20 @@ services:
     container_name: office-agent
     restart: unless-stopped
     env_file:
-      - .env
+      # .env ships with the repo, so this normally exists. Keeping it optional
+      # means a deleted or renamed .env degrades into "warnings in the log"
+      # rather than a compose error before the container ever starts.
+      - path: .env
+        required: false
     environment:
-      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD: "${HERMES_DASHBOARD:-1}"
     volumes:
       - office-agent-data:/opt/data
     ports:
-      - "9119:9119"
+      # Loopback only: the dashboard defaults to admin/admin, and anyone who
+      # can reach it can drive an agent with shell access. Change to
+      # "9119:9119" for LAN access - after setting a real password.
+      - "127.0.0.1:9119:9119"
 
 volumes:
   office-agent-data:

@@ -43,20 +43,19 @@ gh repo clone ulysses500/hermesagents
 
 ```sh
 cd hermesagents
-cp .env.example .env
+$EDITOR .env
 ```
 
-Edit `.env` and fill in:
+`.env` ships with the repo, so there is nothing to copy. Fill in:
 
 | Variable | Where it comes from |
 |---|---|
 | `DEEPINFRA_API_KEY` | <https://deepinfra.com/dash/api_keys> |
 | `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) → `/newbot` |
 | `TELEGRAM_ALLOWED_USERS` | your numeric ID, from [@userinfobot](https://t.me/userinfobot) |
-| `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` | you choose |
-| `HERMES_DASHBOARD_BASIC_AUTH_SECRET` | `openssl rand -base64 32` |
 
-`.env` is gitignored. Never commit it.
+Leave anything empty and the matching feature stays off, with a warning in the
+log. The dashboard does **not** use `.env` — see step 5.
 
 ## 4. Build and start
 
@@ -70,17 +69,37 @@ Look for these lines in the log:
 ```
 [seed] first boot: installing office-agent profile into /opt/data
 [seed] creating /opt/data/searxng/settings.yml
+[seed] dashboard login: admin/admin (change it with: docker exec ...)
 s6-rc: info: service searxng successfully started
 HERMES_DASHBOARD_READY port=9119
 ```
 
-Then open <http://localhost:9119> and log in with the dashboard credentials.
+Then open <http://localhost:9119>. The port is published on `127.0.0.1`, so it
+is reachable from this machine only — use `ssh -L 9119:127.0.0.1:9119` from
+another host, or change the `ports:` line for LAN access.
 
 The container restarts on crash and on reboot (`restart: unless-stopped`). A
 plain `docker compose up -d` on later boots reuses the cached image; only
 `--build` rebuilds it.
 
-## 5. Verify
+## 5. Dashboard login
+
+First boot creates `admin` / `admin` in the volume's `config.yaml`. Change it
+immediately:
+
+```sh
+docker exec -it office-agent set-dashboard-password
+```
+
+That hashes the new password with scrypt, stores only the hash, rotates the
+session-signing key (so old browser sessions are logged out), and restarts just
+the dashboard. The gateway keeps running.
+
+Hermes has no in-browser password change, and the credentials are deliberately
+not in `.env` — an env value would silently override the stored hash and make
+your change appear to do nothing.
+
+## 6. Verify
 
 ```sh
 # search works inside the container
@@ -102,7 +121,8 @@ results still come back from the remaining engines.
 | | Shared | Per machine |
 |---|---|---|
 | Image | same Dockerfile | built locally for its own architecture |
-| `.env` | DeepInfra key, dashboard values | **bot token**, unless only one machine runs at a time |
+| `.env` | DeepInfra key | **bot token**, unless only one machine runs at a time |
+| Dashboard password | — | per volume; set it on each machine |
 | Storage | — | its own `office-agent-data` volume |
 | Data | — | sessions, files and memories do not sync |
 
@@ -147,8 +167,15 @@ The compose file has a `build:` section. From the repo root this is fine; if
 you copied only some files, use the image tag instead.
 
 **Dashboard will not start**
-It binds `0.0.0.0` and fails closed. All three of `..._USERNAME`,
-`..._PASSWORD` and `..._SECRET` must be set.
+It binds `0.0.0.0` and fails closed without an auth provider. Check
+`docker logs office-agent | grep -i dashboard` — the seeder should have created
+`dashboard.basic_auth` in `/opt/data/config.yaml`.
+
+**Changed the password but `admin`/`admin` still works**
+Something in the environment is overriding the stored hash. Hermes resolves
+`HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` (and `_PASSWORD_HASH`, `_USERNAME`)
+*before* `config.yaml`, so a value in `.env` wins. Remove those keys from
+`.env` and recreate the container.
 
 **`./run: bad interpreter` or CRLF errors**
 The checkout got Windows line endings. `.gitattributes` forces LF; re-clone
