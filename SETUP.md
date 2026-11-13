@@ -112,6 +112,10 @@ Both write into the data volume (`/opt/data/.env` and the profile config), so
 they survive restarts and redeploys. The Channels page has a **Test** button
 that validates the token before you rely on it.
 
+Skills and eight free MCP servers (docs lookup, Wolfram, travel search) are
+already enabled — see [README.md](README.md#skills-and-mcp-servers). Add more
+with `docker exec -it office-agent hermes mcp add <name>`.
+
 If the Test button passes but the bot stays silent, restart the gateway so it
 picks up the token: `docker compose restart`.
 

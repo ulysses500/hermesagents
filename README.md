@@ -126,6 +126,43 @@ docker exec office-agent curl -s \
 
 To upgrade SearXNG, change `SEARXNG_REF` to a newer commit and rebuild.
 
+## Skills and MCP servers
+
+**Skills:** all 61 shipped skills are seeded into the volume and enabled — no
+toggles to flip. On Linux the list shows 56: the four Apple/macOS skills
+(`apple-notes`, `apple-reminders`, `findmy`, `imessage`) are platform-gated, and
+`sdlc-review` only appears when the kanban toolset is on. Everything else loads
+on demand when a task matches its description; nothing is pinned into every
+prompt, so they cost no tokens until used.
+
+**MCP servers:** eight free, vendor-hosted servers are enabled by default. They
+need no account or API key, and Hermes connects to them at startup:
+
+| Server | What it adds | Tools |
+|---|---|---|
+| `context7` | version-specific library docs | 2 |
+| `deepwiki` | Q&A over any public GitHub repo | 3 |
+| `microsoft-learn` | Microsoft/Azure/.NET docs | 3 |
+| `aws-knowledge` | AWS docs and API references | 4 (1 excluded) |
+| `wolfram` | Wolfram\|Alpha computation | 3 |
+| `trivago` | hotel price comparison | 3 |
+| `kiwi` | flight search | 1 (feedback tool opt-in) |
+| `twilio-docs` | Twilio documentation search | 2 |
+
+All are declared in `seed/config.yaml` under `mcp_servers`, so a fresh volume
+picks them up. Manage them with:
+
+```sh
+docker exec -it office-agent hermes mcp list
+docker exec -it office-agent hermes mcp add notion        # 66 curated entries
+docker exec -it office-agent hermes mcp remove trivago
+```
+
+Two catalog entries are deliberately left off: `alltrails` (free, but its
+schemas are ~24K tokens — enable only while hiking) and `unreal-engine` (needs
+a local Unreal Editor, which this container does not have). The other 56
+catalog entries need OAuth or an API key and are installed on demand.
+
 ## Data and persistence
 
 Everything lives in the `office-agent-data` volume, mounted at `/opt/data`:

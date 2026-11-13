@@ -39,9 +39,43 @@ telemetry:
     offer_version: 2
 approvals:
   mode: smart
+# Remote MCP handshakes here take 2–9s; the default 1.5s ceiling would hide the
+# slower ones until the between-turns refresh. It still returns as soon as every
+# server answers, so this only bounds a first response when one is unreachable.
+mcp_discovery_timeout: 10
 platforms:
   telegram:
     enabled: true
+skills:
+  # Every shipped skill is enabled. This list is explicit so a future edit or a
+  # dashboard toggle has something to write to; platform-gated skills (the
+  # macOS Apple set) and kanban-only skills stay hidden where they cannot run.
+  disabled: []
+mcp_servers:
+  # Free, vendor-hosted MCP servers that need no account, key, or local
+  # process. All are remote HTTP; Hermes connects on start.
+  context7:
+    url: https://mcp.context7.com/mcp
+  deepwiki:
+    url: https://mcp.deepwiki.com/mcp
+  microsoft-learn:
+    url: https://learn.microsoft.com/api/mcp
+  aws-knowledge:
+    url: https://knowledge-mcp.global.api.aws
+    tools:
+      # Vendor skill-fetching tool, excluded per its catalog manifest.
+      exclude: [aws___retrieve_skill]
+  wolfram:
+    url: https://agenttools.wolfram.com/mcp
+  trivago:
+    url: https://mcp.trivago.com/mcp
+  kiwi:
+    url: https://mcp.kiwi.com
+    tools:
+      # Only the flight search; the server's feedback tool is opt-in.
+      include: [search-flight]
+  twilio-docs:
+    url: https://mcp.twilio.com/docs
 web:
   # SearXNG runs beside the gateway in this image on 127.0.0.1:8888.
   search_backend: searxng
