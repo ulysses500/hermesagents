@@ -69,7 +69,7 @@ while [ $i -lt 60 ]; do
   sleep 3
 done
 
-before=$(docker compose exec -T "$CONTAINER" sh -c 'find /opt/data/skills -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l')
+before=$(docker compose exec -T "$CONTAINER" sh -c 'find /opt/data/skills -name SKILL.md | wc -l')
 
 # cp -n adds only missing skill files; --force replaces existing ones too.
 if [ "$FORCE" -eq 1 ]; then
@@ -83,7 +83,7 @@ docker compose exec -T "$CONTAINER" sh -c "
            /opt/data/workspace/output /opt/data/workspace/archive
   $copy"
 
-after=$(docker compose exec -T "$CONTAINER" sh -c 'find /opt/data/skills -mindepth 2 -maxdepth 2 -name SKILL.md | wc -l')
+after=$(docker compose exec -T "$CONTAINER" sh -c 'find /opt/data/skills -name SKILL.md | wc -l')
 echo "[profile] skills: $before -> $after"
 
 # Report, never apply. These files hold the dashboard hash, the MCP list, and
