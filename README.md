@@ -1,8 +1,9 @@
 # hermesagents
 
-**Hermes office-agent + SearXNG in a single Docker image.** One container, three
-supervised processes: the agent gateway, the web dashboard, and a private
-metasearch instance. Works on macOS (arm64), Windows and Ubuntu (amd64).
+**A self-hosted office agent in one Docker container.** Hermes (the agent),
+its web dashboard, and a private SearXNG metasearch instance run side by side on
+your own machine. No account with this project, no cloud dependency beyond the
+model API you choose.
 
 ```
 container
@@ -11,101 +12,317 @@ container
 └── searxng (granian)   127.0.0.1:8888, loopback only
 ```
 
-## Quick start
+This file is the operating guide: what to do, in order, and exactly where every
+setting and file ends up. For per-OS install detail (Windows paths, Docker
+Desktop setup, moving data between machines) see [SETUP.md](SETUP.md).
+
+---
+
+## What you need
+
+| | |
+|---|---|
+| Docker | Docker Desktop (macOS / Windows) or Docker Engine + compose plugin (Ubuntu) |
+| Disk | ~6 GB free (image is ~4 GB, plus volume and build cache) |
+| RAM | ~2 GB free |
+| Model key | A DeepInfra API key — <https://deepinfra.com/dash/api_keys> (free to create) |
+| Telegram (optional) | A bot token from [@BotFather](https://t.me/BotFather) and your numeric ID from [@userinfobot](https://t.me/userinfobot) |
+
+The repo is private, so cloning needs a GitHub token with `repo` scope (or an
+SSH remote). See [SETUP.md § 2](SETUP.md).
+
+---
+
+## Setup, in order
+
+### 1. Get the code
 
 ```sh
 git clone https://github.com/ulysses500/hermesagents.git
 cd hermesagents
+```
+
+Everything below is run from this folder, on the host — never inside the
+container.
+
+### 2. Optional: pre-fill keys
+
+You can skip this and do it in the dashboard in step 5. If you prefer files:
+
+```sh
+$EDITOR .env        # DEEPINFRA_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS
+```
+
+`.env` is committed with empty values, so the file always exists. Empty means
+"feature off", and the container logs say so.
+
+### 3. Build and start
+
+```sh
 docker compose up -d --build
 docker compose logs -f
 ```
 
-Dashboard: <http://localhost:9119> — login `admin` / `admin` on first boot.
-A **Finish setting up** popup then asks for the model key and a new dashboard
-username/password, and says where each one is stored:
+The first build downloads the Hermes base image and installs LibreOffice and
+friends, so expect several minutes and a few GB of traffic. `Ctrl-C` leaves the
+container running; the logs are only a viewer.
+
+`docker compose up -d` on later runs reuses the built image. It does **not**
+pick up a new Hermes version — see [Updating](#updating).
+
+### 4. Open the dashboard
+
+<http://localhost:9119>
+
+First-boot login is **`admin` / `admin`**. Nothing off this machine can reach
+the port (it is bound to `127.0.0.1`), which is why that default is acceptable
+for the first few minutes.
+
+### 5. Finish setup in the popup
+
+A **Finish setting up** popup appears on first login and asks for exactly two
+things. It also tells you where each one is written:
 
 | Field | Saved to |
 |---|---|
 | Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY` |
-| Username + password | `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
+| New dashboard username + password | `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
 
-Both live in the data volume and survive restarts. The popup stops appearing
-once both are set. **Later** dismisses it for the current browser session.
-Telegram (or anything else) is configured afterwards on the dashboard's
-**Channels** and **Env** pages.
+Press **Save**. If you changed the password, the dashboard restarts to apply it —
+this takes about a minute, the page reloads itself, and you may be sent to
+`/login` to sign in with the new username and password. The popup does not come
+back, because it records `onboarding.seen` in the same `config.yaml`.
 
-Change the password later without the popup:
+**Later** dismisses it only for the current browser session.
+
+Change the password at any time without the popup:
 
 ```sh
 docker exec -it office-agent set-dashboard-password
 ```
 
-`.env` is committed with empty values, so it is there if you prefer to set the
-keys before starting (`$EDITOR .env`, then `docker compose up -d --force-recreate`).
-
-**Setting up another machine?** See [SETUP.md](SETUP.md) for the per-OS steps,
-the private-clone credentials, verification commands, and moving data between
-hosts.
-
-## Contents
-
-```
-SETUP.md                per-machine install guide (macOS, Windows, Ubuntu)
-Dockerfile              Hermes base + SearXNG builder stage + s6 wiring
-docker-compose.yml      one service, named volume, dashboard port
-seed/                   sanitized profile: SOUL, config, skills, workspace
-seed-and-run.sh         seeds /opt/data on first boot, then execs the image
-dashboard-auth.py       edits dashboard.basic_auth in config.yaml (no PyYAML)
-plugins/onboarding/     first-run popup's backend route + injected UI assets
-update-hermes.sh        update Hermes from the published image, data untouched
-update-profile.sh       add new skills, back up the volume, report config diffs
-set-dashboard-password  docker exec helper to rotate the dashboard password
-searxng/                s6 service (run, finish, type, deps) + settings template
-.gitattributes          LF for shell scripts (Windows checkouts)
-.env                    tracked, all values empty: fill in before starting
-railway.toml            legacy: still valid if deployed to Railway
-```
-
-`seed/` contains no sessions, memories, `state.db`, API keys, or platform
-credentials. Those live in the volume at runtime.
-
-## What runs where
-
-| Process | Listens | Reachable from |
-|---|---|---|
-| gateway | — (outbound long polling) | nowhere |
-| dashboard | `0.0.0.0:9119` | this machine only (`127.0.0.1:9119`) |
-| SearXNG | `127.0.0.1:8888` | the gateway only |
-
-SearXNG is intentionally not exposed. Publishing `8888` would hand the internet
-an open metasearch proxy.
-
-## Telegram
+### 6. Optional: Telegram
 
 Create a **dedicated** bot with [@BotFather](https://t.me/BotFather) (`/newbot`)
-and enter the token on the dashboard's **Channels → Telegram** page (which has
-a Test button), or put it in `TELEGRAM_BOT_TOKEN` before starting.
+and enter the token on the dashboard's **Channels → Telegram** page (there is a
+Test button), or put it in `.env` before starting.
 
-A bot can only be polled by one process at a time. If your host already runs a
-Hermes gateway with the same token, messages will land on whichever process wins
-the race — the classic "it answered twice, then went silent". Use a second bot,
-or stop the other gateway.
+Also set the allowed user list — your numeric ID from
+[@userinfobot](https://t.me/userinfobot), comma-separated for several people.
+Without it the bot denies every sender and logs
+`No env user allowlists configured`.
 
-Get your numeric ID from [@userinfobot](https://t.me/userinfobot) and set it as
-the allowed user (`TELEGRAM_ALLOWED_USERS`, comma-separated for several
-people). Without it the bot denies every sender and logs `No env user
-allowlists configured`.
+A bot can only be polled by one process at a time. If another Hermes gateway on
+your network uses the same token, messages land on whichever wins the race —
+the classic "it answered twice, then went silent". Use a second bot, or stop the
+other gateway.
+
+### 7. Check that it works
+
+```sh
+# agent is up
+docker exec office-agent hermes --version
+
+# dashboard answers (302 = redirect to the login page)
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:9119/
+
+# search works
+docker exec office-agent curl -s \
+  'http://127.0.0.1:8888/search?q=test&format=json' | head -c 200
+
+# document toolchain is present
+docker exec office-agent sh -c 'soffice --version; himalaya --version;
+  python3 -c "import pandas, matplotlib"'
+```
+
+Then message the bot. It should answer with search-backed replies.
+
+---
+
+## Where everything is stored
+
+There are two places: your **repo folder** (files you edit and commit) and the
+**Docker volume** (your live data, which survives rebuilds and updates). They
+are deliberately separate so an update can never wipe your setup.
+
+### On your machine — the repo folder
+
+| Path | What it is | In git? |
+|---|---|---|
+| `.env` | Model key, Telegram token, allowed users. Empty by default | yes, empty |
+| `docker-compose.yml` | One service, the named volume, the dashboard port | yes |
+| `Dockerfile` | Hermes base + SearXNG + office toolchain | yes |
+| `seed/` | The starter profile copied into the volume **on first boot only** | yes |
+| `seed/config.yaml` | Model, agent settings, MCP servers, skills, approvals | yes |
+| `seed/SOUL.md` | The agent's persona and standing instructions | yes |
+| `seed/skills/` | 61 bundled skills | yes |
+| `seed/workspace/AGENTS.md` | The full operating manual the agent reads | yes |
+| `plugins/onboarding/` | The first-run popup (backend route + injected UI) | yes |
+| `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
+| `update-hermes.sh` | Updates Hermes from the published image | yes |
+| `update-profile.sh` | Pulls the repo, backs up, adds new skills | yes |
+| `backups/` | Volume tarballs made by `update-profile.sh` | no (gitignored) |
+| `SETUP.md` | Per-OS install and troubleshooting | yes |
+
+### Inside the container — the `office-agent-data` volume
+
+The volume is mounted at `/opt/data`. Docker prefixes its name with the project
+folder, so a clone into `hermesagents/` creates **`hermesagents_office-agent-data`**.
+
+| Path inside the container | What it holds | How it gets there |
+|---|---|---|
+| `/opt/data/config.yaml` | **Live settings**: model, agent, approvals, `mcp_servers`, `skills.enabled`, `dashboard.basic_auth` (username + scrypt hash), `onboarding.seen` | copied from `seed/` once, then edited by you and the popup |
+| `/opt/data/.env` | **Live keys**, including the model key saved by the popup | written by the popup; separate from the repo's `.env` |
+| `/opt/data/SOUL.md` | The agent's persona, as it currently is | copied once from `seed/` |
+| `/opt/data/workspace/` | Your working files: `inbox/`, `work/`, `output/`, `templates/`, `archive/` | created by the seeder on every boot |
+| `/opt/data/workspace/AGENTS.md` | The operating manual (file naming, intake, approvals) | copied once from `seed/` |
+| `/opt/data/skills/` | Installed skills, one directory per skill | copied once; extended by `update-profile.sh` |
+| `/opt/data/sessions/` | Conversation history | written at runtime |
+| `/opt/data/memories/` | Long-term memory the agent has stored | written at runtime |
+| `/opt/data/state.db` | Gateway/dashboard state | written at runtime |
+| `/opt/data/auth.json`, `cron/`, `cache/` | OAuth tokens, scheduled jobs, caches | written at runtime |
+| `/opt/data/searxng/settings.yml` | SearXNG engines and a generated `secret_key` | created once, on first boot |
+| `/opt/data/searxng/limiter.toml` | Upstream limiter defaults | copied once |
+
+### The two `.env` files
+
+This trips people up, so explicitly:
+
+| | Repo `.env` (`./.env`) | Volume `.env` (`/opt/data/.env`) |
+|---|---|---|
+| Read by | `docker compose`, passed in at container start | Hermes' own runtime |
+| Written by | you, in an editor | the dashboard popup / Env page |
+| Survives `git pull` | yes (but local edits block the pull) | yes, it is in the volume |
+| Survives `docker compose down` | yes | yes |
+| Survives `docker compose down -v` | yes | **no** — volume is deleted |
+
+Rule of thumb: set the model key **once**, in the popup. Only edit the repo
+`.env` if you want values applied before first boot; if you set both, keep them
+identical so it is obvious which one is in play.
+
+Dashboard credentials are a separate case: if `HERMES_DASHBOARD_BASIC_AUTH_*`
+is set in the repo `.env`, it overrides `dashboard.basic_auth` in `config.yaml` —
+the usual cause of "I changed the password and `admin`/`admin` still works".
+
+### Why `seed/` does not overwrite your volume
+
+The seeder only installs the profile when `/opt/data/SOUL.md` is **absent** —
+that is, on a genuinely fresh volume. Every later boot prints
+`existing profile found ... leaving it untouched`. This is what makes updates
+and rebuilds non-destructive.
+
+The practical consequence: **editing `seed/config.yaml` and rebuilding changes
+nothing on a machine that is already running.** Use `./update-profile.sh` to add
+new skills and create folders, and copy config changes by hand from the diff it
+prints.
+
+---
+
+## Working with files
+
+Put documents the agent should read into the inbox:
+
+```sh
+docker cp ~/Downloads/brief.docx office-agent:/opt/data/workspace/inbox/
+```
+
+Read what it produced:
+
+```sh
+docker cp office-agent:/opt/data/workspace/output/ ./delivered/
+```
+
+Or browse the volume directly (container stopped is safer for writes):
+
+```sh
+docker compose run --rm --no-deps --entrypoint sh office-agent \
+  -c 'ls -l /opt/data/workspace/output'
+```
+
+The agent is instructed to write deliverables to `output/` and never leave the
+only copy in `work/`.
+
+---
+
+## Backup, restore, reset
+
+The volume holds everything that matters. Back it up before risky changes —
+`update-profile.sh` does this automatically.
+
+```sh
+# backup (safe while running; stop first for a byte-exact copy)
+docker compose stop office-agent
+docker compose run --rm -T --no-deps --entrypoint sh office-agent \
+  -c 'tar czf - -C /opt/data .' > office-agent-data-$(date +%F).tgz
+docker compose start office-agent
+
+# restore
+docker compose stop office-agent
+docker compose run --rm -T --no-deps --entrypoint sh office-agent \
+  -c 'tar xzf - -C /opt/data' < office-agent-data-YYYY-MM-DD.tgz
+docker compose up -d
+
+# reset — destroys sessions, files, memories, credentials
+docker compose down -v
+```
+
+Restoring a volume that predates a Hermes upgrade can mismatch config
+migrations. When in doubt, dump the current volume first and compare.
+
+---
+
+## Updating
+
+Two independent paths: Hermes lives in the image, your profile lives in the
+volume.
+
+```sh
+./update-hermes.sh              # Hermes from Docker Hub (stable)
+./update-hermes.sh v0.24.0      # or pin a release
+```
+
+Runs `docker compose build --pull` (the only thing that moves the base image),
+recreates the container, and prints the version before and after. `/opt/data` is
+never touched.
+
+```sh
+./update-profile.sh             # pull repo + rebuild + add new skills
+./update-profile.sh --force     # also overwrite existing skill files
+./update-profile.sh --no-build  # fast: skills and folders only
+```
+
+Backs the volume up to `backups/`, runs `git pull --ff-only`, rebuilds **without**
+`--pull` (Hermes version unchanged), adds missing skills and workspace folders,
+then prints diffs for `config.yaml`, `SOUL.md`, and `AGENTS.md` without applying
+them.
+
+If you cloned before these scripts existed, or just want the files:
+
+```sh
+git pull --ff-only
+```
+
+A local edit to the tracked `.env` blocks that pull. Either
+`git stash push .env` first, or move the values into the dashboard and revert
+the file.
+
+Hermes' own `hermes update` refuses inside a container by design; the host is
+the only place an image can be rebuilt.
+
+---
 
 ## Model access
 
 `deepseek-ai/DeepSeek-V4.1-Flash-1017` via DeepInfra's OpenAI-compatible
-endpoint. Set `DEEPINFRA_API_KEY` on the dashboard's **Env** page, or in `.env`
-before starting.
+endpoint. Set `DEEPINFRA_API_KEY` in the popup, on the dashboard's **Env** page,
+or in `.env` before starting.
 
 The model id is pinned to a dated snapshot so an alias update cannot silently
-change behaviour. `agent.reasoning_effort: high` is set because DeepSeek V4.x
-defaults to reasoning off; use `medium` for lower latency or `none` for the
-cheapest responses.
+change behaviour. `agent.reasoning_effort: high` is set in `seed/config.yaml`
+because DeepSeek V4.x defaults to reasoning off; use `medium` for lower latency
+or `none` for the cheapest responses.
+
+---
 
 ## Search
 
@@ -119,14 +336,12 @@ first boot with a random `secret_key`. Edit it to disable engines that block
 datacenter IPs — Google and Startpage frequently do; Bing, DuckDuckGo and
 Wikipedia are more reliable.
 
-Verify from inside the container:
-
-```sh
-docker exec office-agent curl -s \
-  'http://127.0.0.1:8888/search?q=test&format=json' | head -c 400
-```
+SearXNG is intentionally not published to the host. Exposing `8888` would hand
+the internet an open metasearch proxy.
 
 To upgrade SearXNG, change `SEARXNG_REF` to a newer commit and rebuild.
+
+---
 
 ## Skills and MCP servers
 
@@ -165,33 +380,7 @@ schemas are ~24K tokens — enable only while hiking) and `unreal-engine` (needs
 a local Unreal Editor, which this container does not have). The other 56
 catalog entries need OAuth or an API key and are installed on demand.
 
-## Updating
-
-There are two independent updates, because Hermes lives in the image while your
-profile lives in the volume.
-
-```sh
-./update-hermes.sh              # Hermes itself, from Docker Hub (stable)
-./update-hermes.sh v0.24.0      # or a specific release
-```
-
-Builds with `--pull` (the only flag that moves the base image) and recreates the
-container. Your config, skills, workspace, and sessions are untouched.
-
-```sh
-./update-profile.sh             # new skills + workspace folders + config diffs
-./update-profile.sh --force     # also overwrite existing skill files
-./update-profile.sh --no-build  # skip the rebuild (fast)
-```
-
-Backs the volume up to `backups/`, pulls the repo, rebuilds **without** `--pull`
-(Hermes version unchanged), adds missing skills and workspace folders, then
-prints a diff for `config.yaml`, `SOUL.md`, and `AGENTS.md`. It never overwrites
-those three, your dashboard login, `.env`, or anything in the workspace — a
-profile update cannot wipe your setup.
-
-Hermes' own `hermes update` refuses inside a container by design; the host is
-the only place that can update the image.
+---
 
 ## Document toolchain
 
@@ -211,27 +400,62 @@ fail halfway:
 The email skill still needs your own IMAP/SMTP credentials before it can do
 anything.
 
-## Data and persistence
+---
 
-Everything lives in the `office-agent-data` volume, mounted at `/opt/data`:
-config, `SOUL.md`, `.env`, sessions, memories, workspace, skills, `state.db`,
-and SearXNG settings.
+## Troubleshooting
 
-```sh
-# backup
-docker run --rm -v office-agent-data:/data -v "$PWD":/backup alpine \
-  tar czf /backup/office-agent-$(date +%F).tar.gz -C /data .
+**Build fails on a missing path**
+Run from the repo root: the compose file has a `build:` context of `.`.
 
-# restore
-docker run --rm -v office-agent-data:/data -v "$PWD":/backup alpine \
-  sh -c 'tar xzf /backup/office-agent-YYYY-MM-DD.tar.gz -C /data'
+**Dashboard will not start**
+It fails closed without an auth provider. Check
+`docker logs office-agent | grep -i dashboard`; the seeder should have created
+`dashboard.basic_auth` in `/opt/data/config.yaml`.
 
-# reset (destroys sessions, files, credentials)
-docker compose down -v
-```
+**Changed the password but `admin`/`admin` still works**
+Something is overriding the stored hash. Hermes resolves
+`HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` (and `_PASSWORD_HASH`, `_USERNAME`)
+before `config.yaml`, so a value in the repo `.env` wins. Remove those keys and
+recreate the container.
 
-The seeder only writes when `/opt/data/SOUL.md` is absent, so redeploys and
-image upgrades keep your data.
+**`./run: bad interpreter` or CRLF errors**
+The checkout got Windows line endings. `.gitattributes` forces LF; re-clone
+rather than converting in place.
+
+**Bot answers nothing**
+`docker logs office-agent 2>&1 | grep -i telegram`. `No bot token configured`
+means the token reached neither `.env` nor the dashboard's Channels page;
+`No env user allowlists configured` means the allowed-user list is empty. After
+saving a token in the dashboard, `docker compose restart`.
+
+**`docker compose pull` does nothing useful**
+The image is built locally as `office-agent:local`. Only
+`docker compose build --pull` moves the Hermes version.
+
+More in [SETUP.md](SETUP.md).
+
+---
+
+## Platform notes
+
+- **macOS / Windows:** use Docker Desktop. The compose file uses a *named
+  volume* rather than a bind mount, which avoids Windows path and permission
+  problems and keeps `/opt/data` owned correctly.
+- **Ubuntu:** Docker Engine plus the compose plugin.
+- **Line endings:** `.gitattributes` forces LF for shell scripts, and the
+  Dockerfile strips CR as a second line of defence.
+
+## Security
+
+- The dashboard is published on `127.0.0.1:9119` only, and its first-boot
+  login is `admin`/`admin` — defensible precisely because nothing off-machine
+  can reach it. Set a real password before changing the port to `9119:9119` for
+  LAN access, and never expose it to the internet without TLS.
+- Keep `TELEGRAM_ALLOWED_USERS` set. The agent has shell and file access to the
+  volume; anyone who can message it can use those tools within the approval
+  policy.
+- Approvals are `smart`: edits, deletions, sends, and calendar changes require
+  confirmation in the conversation.
 
 ## Multi-arch and registry (optional)
 
@@ -252,33 +476,8 @@ OFFICE_AGENT_IMAGE=ghcr.io/<user>/hermesagents:1.0 docker compose up -d --no-bui
 ```
 
 `buildx` uses QEMU to build the non-native architecture, so the image you never
-booted is the one you cannot vouch for. `--no-build` matters: the compose file
+boot is the one you cannot vouch for. `--no-build` matters: the compose file
 carries a `build:` section, and `up -d` alone may try to build instead of pull.
-
-## Platform notes
-
-- **macOS / Windows:** use Docker Desktop. The compose file uses a *named
-  volume* rather than a bind mount, which avoids Windows path and permission
-  problems and keeps `/opt/data` owned correctly.
-- **Ubuntu:** Docker Engine plus the compose plugin. The host needs roughly
-  **2 GB RAM** free; SearXNG adds 150–250 MB on top of the agent.
-- **Line endings:** `.gitattributes` forces LF for shell scripts, and the
-  Dockerfile strips CR as a second line of defence. Without this, a Windows
-  checkout breaks the s6 scripts.
-
-## Security
-
-- The dashboard is published on `127.0.0.1:9119` only, and its first-boot
-  login is `admin`/`admin` — defensible precisely because nothing off-machine
-  can reach it. The first-run popup asks for a new password; if you skip it
-  with **Later**, rotate it with `docker exec -it office-agent
-  set-dashboard-password` before switching the port to `9119:9119` for LAN
-  access, and never expose it to the internet without TLS.
-- Keep `TELEGRAM_ALLOWED_USERS` set. The agent has shell and file access to the
-  volume; anyone who can message it can use those tools within the approval
-  policy.
-- Approvals are `smart`: edits, deletions, sends, and calendar changes require
-  confirmation in the conversation.
 
 ## Deploying to Railway (legacy)
 
