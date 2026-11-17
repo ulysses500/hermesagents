@@ -57,6 +57,8 @@ seed/                   sanitized profile: SOUL, config, skills, workspace
 seed-and-run.sh         seeds /opt/data on first boot, then execs the image
 dashboard-auth.py       edits dashboard.basic_auth in config.yaml (no PyYAML)
 plugins/onboarding/     first-run popup's backend route + injected UI assets
+update-hermes.sh        update Hermes from the published image, data untouched
+update-profile.sh       add new skills, back up the volume, report config diffs
 set-dashboard-password  docker exec helper to rotate the dashboard password
 searxng/                s6 service (run, finish, type, deps) + settings template
 .gitattributes          LF for shell scripts (Windows checkouts)
@@ -162,6 +164,52 @@ Two catalog entries are deliberately left off: `alltrails` (free, but its
 schemas are ~24K tokens — enable only while hiking) and `unreal-engine` (needs
 a local Unreal Editor, which this container does not have). The other 56
 catalog entries need OAuth or an API key and are installed on demand.
+
+## Updating
+
+There are two independent updates, because Hermes lives in the image while your
+profile lives in the volume.
+
+```sh
+./update-hermes.sh              # Hermes itself, from Docker Hub (stable)
+./update-hermes.sh v0.24.0      # or a specific release
+```
+
+Builds with `--pull` (the only flag that moves the base image) and recreates the
+container. Your config, skills, workspace, and sessions are untouched.
+
+```sh
+./update-profile.sh             # new skills + workspace folders + config diffs
+./update-profile.sh --force     # also overwrite existing skill files
+./update-profile.sh --no-build  # skip the rebuild (fast)
+```
+
+Backs the volume up to `backups/`, pulls the repo, rebuilds **without** `--pull`
+(Hermes version unchanged), adds missing skills and workspace folders, then
+prints a diff for `config.yaml`, `SOUL.md`, and `AGENTS.md`. It never overwrites
+those three, your dashboard login, `.env`, or anything in the workspace — a
+profile update cannot wipe your setup.
+
+Hermes' own `hermes update` refuses inside a container by design; the host is
+the only place that can update the image.
+
+## Document toolchain
+
+The image ships the tools the office skills actually call, so authoring does not
+fail halfway:
+
+| Tool | Used for |
+|---|---|
+| `libreoffice` (`soffice`) | docx/pptx/xlsx → PDF, xlsx recalculation, slide renders |
+| `poppler-utils` (`pdftoppm`) | PDF and slide page images |
+| `pandas`, `numpy`, `matplotlib` | finance models, charts |
+| `himalaya` (v1.2.0) | the IMAP/SMTP email skill |
+| `pygount` | `codebase-inspection` line counts |
+| python-docx, openpyxl, python-pptx, pypdf, reportlab | docx/xlsx/pptx/pdf writing |
+
+`himalaya` is pinned to v1.2.0 because the skill documents that command surface.
+The email skill still needs your own IMAP/SMTP credentials before it can do
+anything.
 
 ## Data and persistence
 

@@ -1,5 +1,10 @@
 # syntax=docker/dockerfile:1
 
+# Hermes comes from the published image; this repo only adds SearXNG, the
+# office profile, the dashboard plugin and the document toolchain. Kept global
+# because it is consumed by the final FROM.
+ARG HERMES_BASE=nousresearch/hermes-agent:stable
+
 # ---------------------------------------------------------------------------
 # SearXNG builder.
 #
@@ -42,8 +47,48 @@ RUN short=$(printf '%s' "$SEARXNG_REF" | cut -c1-7) \
 
 # ---------------------------------------------------------------------------
 # Final image: Hermes + SearXNG.
+#
+# HERMES_BASE is the only thing that decides the Hermes version. It defaults to
+# the moving `stable` tag, so `docker compose build --pull` follows upstream
+# releases; pass a version (`build --build-arg HERMES_BASE=...:v0.24.0`) to pin.
 # ---------------------------------------------------------------------------
-FROM nousresearch/hermes-agent:stable
+FROM ${HERMES_BASE}
+
+# Office document toolchain. Hermes already ships the Python writers (docx,
+# openpyxl, pptx, pypdf, reportlab); these add the parts they shell out to:
+#   libreoffice-*  -> docx/pptx/xlsx -> PDF, xlsx recalculation, slide renders
+#   poppler-utils  -> pdftoppm/pdftocairo for PDF and slide page images
+#   fonts          -> deterministic rendering instead of substituted glyphs
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends \
+      libreoffice-writer libreoffice-calc libreoffice-impress \
+      poppler-utils fonts-dejavu-core fonts-liberation \
+      ca-certificates curl \
+ && rm -rf /var/lib/apt/lists/*
+
+# The email skill drives himalaya's v1.2 command surface; v2 changed it, so the
+# CLI is pinned rather than floating. Prebuilt static binaries, both arches.
+ARG HIMALAYA_VERSION=v1.2.0
+ARG TARGETARCH
+RUN case "${TARGETARCH:-amd64}" in \
+      amd64) asset=himalaya.x86_64-linux.tgz ;; \
+      arm64) asset=himalaya.aarch64-linux.tgz ;; \
+      *) echo "himalaya: unsupported TARGETARCH ${TARGETARCH}" >&2; exit 1 ;; \
+    esac \
+ && mkdir -p /tmp/himalaya \
+ && curl -fsSL "https://github.com/pimalaya/himalaya/releases/download/${HIMALAYA_VERSION}/${asset}" \
+      | tar -xz -C /tmp/himalaya \
+ && install -m 0755 /tmp/himalaya/himalaya /usr/local/bin/himalaya \
+ && rm -rf /tmp/himalaya \
+ && himalaya --version
+
+# Analysis helpers the finance and office skills import directly. The Hermes
+# venv is uv-managed and ships without pip, so bootstrap it first.
+RUN /opt/hermes/.venv/bin/python -m ensurepip --upgrade \
+ && /opt/hermes/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+      pandas numpy matplotlib pygount \
+ && /opt/hermes/.venv/bin/python -c \
+      "import pandas, numpy, matplotlib, pygount; print('analysis deps ok')"
 
 # Sanitized office-agent profile. It is copied to /opt/seed at build time and
 # materialised into the /opt/data volume on first boot (see seed-and-run.sh),

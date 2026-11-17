@@ -19,6 +19,12 @@ else
   echo "[seed] existing profile found in $DATA; leaving it untouched"
 fi
 
+# Git cannot carry empty directories, so a fresh clone has no inbox/work/output/
+# archive. Create them for every volume, new or existing, because the workspace
+# layout is part of the agent's contract in AGENTS.md.
+mkdir -p "$DATA/workspace/inbox" "$DATA/workspace/work" \
+         "$DATA/workspace/output" "$DATA/workspace/archive"
+
 # SearXNG settings are created independently of the profile check above, so a
 # volume that predates this image still gets them. The secret is generated once
 # and then persisted; editing engines later is a file edit on the volume.

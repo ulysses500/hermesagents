@@ -145,6 +145,10 @@ docker exec office-agent curl -s \
 
 # first-boot state landed on the volume
 docker exec office-agent ls /opt/data/searxng/
+
+# office toolchain present
+docker exec office-agent sh -c 'soffice --version; pdftoppm -v 2>&1 | head -1;
+  himalaya --version; python3 -c "import pandas, matplotlib"'
 ```
 
 Then message the bot on Telegram — it should reply with search-backed answers.
@@ -189,13 +193,33 @@ docker run --rm -v office-agent-data:/data -v "$PWD":/backup alpine \
 
 ## Updating a machine
 
+Two separate updates, because Hermes is in the image and your profile is in the
+volume.
+
 ```sh
-git pull
-docker compose up -d --build
+./update-hermes.sh              # Hermes itself, from Docker Hub (stable)
+./update-hermes.sh v0.24.0      # or pin a release
 ```
 
-The seeder only writes to `/opt/data` when `SOUL.md` is absent, so an upgrade
-keeps your sessions, files and `settings.yml`.
+Pulls a fresh base (`build --pull`), recreates the container, prints the old and
+new version. Does not touch `/opt/data`.
+
+```sh
+./update-profile.sh             # new skills, workspace folders, config diffs
+./update-profile.sh --force     # also overwrite existing skill files
+./update-profile.sh --no-build  # fast: copy skills without rebuilding
+```
+
+Backs up the volume to `backups/` first, pulls the repo, rebuilds without
+pulling a new Hermes base, adds missing skills and `workspace/{inbox,work,output,archive}`,
+then prints diffs for `config.yaml`, `SOUL.md`, and `workspace/AGENTS.md`
+without applying them.
+
+`hermes update` inside the container is refused by design ("NOT updatable in
+place") — the host is the only place an image can be rebuilt.
+
+The seeder only writes to `/opt/data` when `SOUL.md` is absent, so both update
+paths keep your sessions, files, dashboard login, and `searxng/settings.yml`.
 
 ## Troubleshooting
 

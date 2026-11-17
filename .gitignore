@@ -8,3 +8,6 @@
 # .env is committed with empty values so a clone is immediately runnable.
 # A populated copy must never be committed.
 !.env
+
+# Local volume backups made by update-profile.sh
+backups/
