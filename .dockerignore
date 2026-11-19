@@ -1,7 +1,6 @@
 .git
 .gitignore
 *.tar.gz
-.env
 *.lock
 **/__pycache__/
 **/*.pyc
