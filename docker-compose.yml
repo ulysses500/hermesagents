@@ -20,15 +20,24 @@ services:
     container_name: office-agent
     restart: unless-stopped
     env_file:
-      # .env ships with the repo, so this normally exists. Keeping it optional
-      # means a deleted or renamed .env degrades into "warnings in the log"
-      # rather than a compose error before the container ever starts.
+      # .env is local to each machine (gitignored; copy .env.example). Keeping it
+      # optional means a missing file degrades into "warnings in the log" rather
+      # than a compose error before the container ever starts.
       - path: .env
         required: false
     environment:
       HERMES_DASHBOARD: "${HERMES_DASHBOARD:-1}"
     volumes:
       - office-agent-data:/opt/data
+      # The local .env, bind-mounted so the envsync service can keep it and
+      # /opt/data/.env identical in both directions. create_host_path: false
+      # makes compose fail loudly (instead of creating a directory) when the
+      # file is missing: cp .env.example .env first.
+      - type: bind
+        source: ./.env
+        target: /opt/host.env
+        bind:
+          create_host_path: false
     ports:
       # Loopback only: the dashboard defaults to admin/admin, and anyone who
       # can reach it can drive an agent with shell access. Change to

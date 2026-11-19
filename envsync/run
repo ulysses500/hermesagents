@@ -1,0 +1,9 @@
+#!/command/with-contenv sh
+# Keep the host .env and the volume .env identical (per key).
+#
+# Runs as root on purpose: the host file is a bind mount owned by the desktop
+# user, which the unprivileged hermes user cannot write on Linux.
+# shellcheck shell=sh
+set -eu
+
+exec /usr/bin/python3 /usr/local/bin/env-sync.py

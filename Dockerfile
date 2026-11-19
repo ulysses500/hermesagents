@@ -107,6 +107,14 @@ COPY searxng/finish /etc/s6-overlay/s6-rc.d/searxng/finish
 COPY searxng/type /etc/s6-overlay/s6-rc.d/searxng/type
 COPY searxng/dependencies.d/base /etc/s6-overlay/s6-rc.d/searxng/dependencies.d/base
 
+# Host <-> volume .env sync. The host file is bind-mounted at /opt/host.env by
+# docker-compose; this longrun merges both directions so editing either one is
+# enough (a container restart is still what applies new values to processes).
+COPY env-sync.py /usr/local/bin/env-sync.py
+COPY envsync/run /etc/s6-overlay/s6-rc.d/envsync/run
+COPY envsync/type /etc/s6-overlay/s6-rc.d/envsync/type
+COPY envsync/dependencies.d/base /etc/s6-overlay/s6-rc.d/envsync/dependencies.d/base
+
 # First-run setup prompt: a bundled dashboard plugin (backend API) plus the
 # overlay script the patch below injects into the SPA shell. Bundled plugins are
 # trusted and mounted automatically; see _plugin_api_mount_skip_reason.
@@ -121,15 +129,20 @@ RUN chmod 0755 \
         /usr/local/bin/seed-and-run.sh \
         /usr/local/bin/dashboard-auth.py \
         /usr/local/bin/set-dashboard-password \
+        /usr/local/bin/env-sync.py \
         /etc/s6-overlay/s6-rc.d/searxng/run \
         /etc/s6-overlay/s6-rc.d/searxng/finish \
+        /etc/s6-overlay/s6-rc.d/envsync/run \
  && sed -i 's/\r$//' \
         /usr/local/bin/seed-and-run.sh \
         /usr/local/bin/dashboard-auth.py \
         /usr/local/bin/set-dashboard-password \
+        /usr/local/bin/env-sync.py \
         /etc/s6-overlay/s6-rc.d/searxng/run \
         /etc/s6-overlay/s6-rc.d/searxng/finish \
+        /etc/s6-overlay/s6-rc.d/envsync/run \
  && touch /etc/s6-overlay/s6-rc.d/user/contents.d/searxng \
+        /etc/s6-overlay/s6-rc.d/user/contents.d/envsync \
  && chown -R hermes:hermes /opt/searxng
 
 # The SPA shell has no plugin hook for on-load UI, so the prompt is a plain

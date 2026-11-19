@@ -39,28 +39,35 @@ gh auth login
 gh repo clone ulysses500/hermesagents
 ```
 
-## 3. Build and start
+## 3. Fill in `.env`, then build and start
 
 ```sh
 cd hermesagents
+cp .env.example .env        # required: .env is a bind mount, not tracked
+$EDITOR .env                # model key, dashboard login, optional Telegram
 docker compose up -d --build
 docker compose logs -f
 ```
 
-Nothing needs configuring first: `.env` ships with the repo (values empty), and
-the container boots without it being filled in. Look for these lines:
+`.env` is local to this machine and gitignored. On every start the container
+merges its values into `/opt/data/.env`, so what you write here wins. A file
+that is missing entirely stops compose with an error instead of silently
+starting without it.
+
+Look for these lines:
 
 ```
 [seed] first boot: installing office-agent profile into /opt/data
 [seed] creating /opt/data/searxng/settings.yml
 [seed] dashboard login created: admin/admin
-[seed] WARNING: TELEGRAM_BOT_TOKEN is empty — the Telegram bot will not start.
-[seed] WARNING: DEEPINFRA_API_KEY is empty — the agent has no model access.
+[envsync] watching /opt/host.env <-> /opt/data/.env every 2s
 s6-rc: info: service searxng successfully started
 ```
 
-Those two warnings are expected on a fresh install — you supply the values in
-step 5. SearXNG is already working at this point.
+`[seed] dashboard login created` only appears when `HERMES_DASHBOARD_BASIC_AUTH_*`
+is empty in `.env`; otherwise the seeded value is reported as a fallback.
+Warnings about `TELEGRAM_BOT_TOKEN` / `DEEPINFRA_API_KEY` mean those keys are
+still empty — fill them and restart. SearXNG works either way.
 
 Then open <http://localhost:9119>. The port is published on `127.0.0.1`, so it
 is reachable from this machine only — use `ssh -L 9119:127.0.0.1:9119` from
@@ -75,55 +82,44 @@ plain `docker compose up -d` on later boots reuses the cached image; only
 
 ## 4. Log in and finish setup
 
-First boot creates `admin` / `admin` in the volume's `config.yaml`. Log in at
-<http://localhost:9119> and a **Finish setting up** popup asks for:
+If `.env` sets `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` / `_PASSWORD`, log in with
+those. Otherwise first boot created `admin` / `admin` in the volume's
+`config.yaml`. A **Finish setting up** popup then asks only for what is missing:
 
 | Field | Saved to |
 |---|---|
-| Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY` |
-| Username + password | `/opt/data/config.yaml` → `dashboard.basic_auth` |
+| Model API key | `/opt/data/.env`, then synced to `./.env` |
+| Username + password | `config.yaml` → `dashboard.basic_auth`, unless `.env` pins it |
 
 The password is hashed with scrypt before it is written, the session-signing
 key is rotated (so other browser sessions are logged out), and the dashboard
-restarts once — about a minute — to apply it. The popup does not come back.
+restarts once — about a minute — to apply it. When the login comes from `.env`,
+the popup shows it read-only instead.
 
 **Later** dismisses it for the current browser session only; it reappears next
-time until both values are set. You can also change the password from a shell:
+time until the missing values are set. For a `config.yaml` login you can also
+change the password from a shell:
 
 ```sh
 docker exec -it office-agent set-dashboard-password
 ```
 
-The credentials are deliberately not in `.env` — an env value would silently
-override the stored hash and make your change appear to do nothing.
+For a `config.yaml` login, that command works. When `.env` pins the login it
+refuses and tells you to edit `.env` instead, because env values beat the stored
+hash at runtime.
 
 ## 5. Configure the agent
 
-Two ways. The dashboard needs nothing but a browser.
+`./.env` is the source of truth; the dashboard is the convenient editor. Both
+write the same values, because the `envsync` service keeps `./.env` and
+`/opt/data/.env` identical in both directions.
 
-### Option A — in the dashboard (no file editing)
-
-| Page | What to set |
-|---|---|
-| **Env** | `DEEPINFRA_API_KEY` — get one at <https://deepinfra.com/dash/api_keys> |
-| **Channels → Telegram** | the bot token from [@BotFather](https://t.me/BotFather), and who may use it |
-
-Both write into the data volume (`/opt/data/.env` and the profile config), so
-they survive restarts and redeploys. The Channels page has a **Test** button
-that validates the token before you rely on it.
-
-Skills and eight free MCP servers (docs lookup, Wolfram, travel search) are
-already enabled — see [README.md](README.md#skills-and-mcp-servers). Add more
-with `docker exec -it office-agent hermes mcp add <name>`.
-
-If the Test button passes but the bot stays silent, restart the gateway so it
-picks up the token: `docker compose restart`.
-
-### Option B — in `.env`, before starting
+### Option A — in `.env` on the host
 
 ```sh
 $EDITOR .env
-docker compose up -d --force-recreate
+docker compose restart office-agent        # changed / added values
+docker compose up -d --force-recreate      # only for a brand-new key
 ```
 
 | Variable | Where it comes from |
@@ -131,10 +127,23 @@ docker compose up -d --force-recreate
 | `DEEPINFRA_API_KEY` | <https://deepinfra.com/dash/api_keys> |
 | `TELEGRAM_BOT_TOKEN` | [@BotFather](https://t.me/BotFather) → `/newbot` |
 | `TELEGRAM_ALLOWED_USERS` | your numeric ID, from [@userinfobot](https://t.me/userinfobot) |
+| `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` / `_PASSWORD` | your choice |
 
-`.env` values are injected as container environment variables. Hermes reads its
-own `/opt/data/.env` with `override=True`, so once you configure through the
-dashboard, that volume copy wins over anything left in `.env`.
+### Option B — in the dashboard (no file editing)
+
+| Page | What to set |
+|---|---|
+| **Env** | `DEEPINFRA_API_KEY` |
+| **Channels → Telegram** | the bot token, and who may use it |
+
+Both write into the data volume, and `envsync` copies the change back into
+`./.env` within a couple of seconds. The gateway still reads its environment at
+start, so restart it after a change: `docker compose restart office-agent`.
+The Channels page has a **Test** button that validates the token first.
+
+Skills and eight free MCP servers (docs lookup, Wolfram, travel search) are
+already enabled — see [README.md](README.md#skills-and-mcp-servers). Add more
+with `docker exec -it office-agent hermes mcp add <name>`.
 
 ## 6. Verify
 
@@ -162,10 +171,15 @@ results still come back from the remaining engines.
 | | Shared | Per machine |
 |---|---|---|
 | Image | same Dockerfile | built locally for its own architecture |
-| `.env` | DeepInfra key | **bot token**, unless only one machine runs at a time |
-| Dashboard-configured values | — | stored in that machine's volume, so each machine is set up separately |
+| `.env` | DeepInfra key | its own local file (**bot token**, dashboard login) |
+| Dashboard-configured values | — | stored in that machine's volume, mirrored into its `.env` |
 | Storage | — | its own `office-agent-data` volume |
 | Data | — | sessions, files and memories do not sync |
+
+The volume backup commands below use `-v office-agent-data`, which is only the
+volume name when the clone directory is `office-agent`. With `hermesagents/` it
+is `hermesagents_office-agent-data`; `docker compose run` resolves it for you
+(see the README).
 
 ### Telegram is single-poller
 
@@ -233,10 +247,18 @@ It binds `0.0.0.0` and fails closed without an auth provider. Check
 `dashboard.basic_auth` in `/opt/data/config.yaml`.
 
 **Changed the password but `admin`/`admin` still works**
-Something in the environment is overriding the stored hash. Hermes resolves
+The login is pinned in `.env`. Hermes resolves
 `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` (and `_PASSWORD_HASH`, `_USERNAME`)
-*before* `config.yaml`, so a value in `.env` wins. Remove those keys from
-`.env` and recreate the container.
+*before* `config.yaml`, so those lines win. Edit or remove them, then
+`docker compose up -d --force-recreate`.
+
+**Edited `.env` and nothing happened**
+Files sync within ~2s (`docker compose logs office-agent | grep envsync`), but a
+process's environment is fixed at start: `docker compose restart office-agent`.
+Use `--force-recreate` for a key that did not exist before.
+
+**Compose error: bind source path does not exist**
+`.env` is bind-mounted and compose will not create it. `cp .env.example .env`.
 
 **`./run: bad interpreter` or CRLF errors**
 The checkout got Windows line endings. `.gitattributes` forces LF; re-clone

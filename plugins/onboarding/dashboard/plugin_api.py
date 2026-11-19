@@ -57,6 +57,21 @@ def _env_has_value(path: Path, key: str) -> bool:
     return False
 
 
+def _env_auth_managed() -> dict:
+    """Dashboard login pinned by the container environment (host ``.env``).
+
+    Hermes resolves ``HERMES_DASHBOARD_BASIC_AUTH_*`` before ``config.yaml``, so
+    while these are set anything written to ``dashboard.basic_auth`` is inert.
+    The popup uses this to stop offering a password change.
+    """
+    username = os.environ.get("HERMES_DASHBOARD_BASIC_AUTH_USERNAME", "").strip()
+    password = os.environ.get("HERMES_DASHBOARD_BASIC_AUTH_PASSWORD", "").strip()
+    password_hash = os.environ.get(
+        "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH", ""
+    ).strip()
+    return {"managed": bool(password or password_hash), "username": username}
+
+
 def _auth_status() -> dict:
     """Read the dashboard block through the same editor used by the CLI helper."""
     try:
@@ -99,10 +114,18 @@ def _restart_dashboard() -> None:
 @router.get("/status")
 def status() -> dict:
     auth = _auth_status()
+    managed = _env_auth_managed()
     return {
-        "model_key_set": _env_has_value(ENV_PATH, MODEL_KEY),
-        "username": auth.get("username") or "admin",
-        "password_is_default": bool(auth.get("password_is_default")),
+        # A key supplied by the host .env counts as set: asking for it again
+        # would only produce a prompt the environment immediately overrides.
+        "model_key_set": _env_has_value(ENV_PATH, MODEL_KEY)
+        or bool(os.environ.get(MODEL_KEY, "").strip()),
+        "model_key_from_env": bool(os.environ.get(MODEL_KEY, "").strip()),
+        "username": managed["username"] or auth.get("username") or "admin",
+        "password_is_default": False
+        if managed["managed"]
+        else bool(auth.get("password_is_default")),
+        "auth_managed_by_env": managed["managed"],
         "env_path": str(ENV_PATH),
         "config_path": str(CONFIG_PATH),
         "model_key_name": MODEL_KEY,
@@ -119,10 +142,12 @@ class SaveBody(BaseModel):
 def save(body: SaveBody) -> dict:
     written: list[str] = []
     errors: list[str] = []
+    skipped: list[str] = []
 
     model_key = (body.model_key or "").strip()
     username = (body.username or "").strip()
     password = body.password or ""
+    managed = _env_auth_managed()["managed"]
 
     if model_key:
         try:
@@ -132,7 +157,15 @@ def save(body: SaveBody) -> dict:
             logger.exception("onboarding: saving the model key failed")
             errors.append(f"model key: {exc}")
 
-    if password or username:
+    if (password or username) and managed:
+        # The environment wins over config.yaml, so writing here would look
+        # successful and then have no effect on the next start.
+        skipped.append(
+            "dashboard login is set in .env "
+            "(HERMES_DASHBOARD_BASIC_AUTH_USERNAME/_PASSWORD); "
+            "edit .env on the host, then docker compose up -d --force-recreate"
+        )
+    elif password or username:
         if password and len(password) < MIN_PASSWORD_LEN:
             errors.append(f"password must be at least {MIN_PASSWORD_LEN} characters")
         else:
@@ -150,8 +183,14 @@ def save(body: SaveBody) -> dict:
             except (OSError, subprocess.SubprocessError) as exc:
                 errors.append(f"dashboard login: {exc}")
 
-    restarting = bool(password) and not errors
+    restarting = bool(password) and not errors and not managed
     if restarting:
         _restart_dashboard()
 
-    return {"ok": not errors, "written": written, "errors": errors, "restarting": restarting}
+    return {
+        "ok": not errors,
+        "written": written,
+        "skipped": skipped,
+        "errors": errors,
+        "restarting": restarting,
+    }

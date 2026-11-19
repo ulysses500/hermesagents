@@ -5,9 +5,8 @@
 # macOS metadata
 **/.DS_Store
 
-# .env is committed with empty values so a clone is immediately runnable.
-# A populated copy must never be committed.
-!.env
+# Secrets live in each machine's own .env. The tracked template is .env.example.
+.env
 
 # Local volume backups made by update-profile.sh
 backups/

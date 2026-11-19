@@ -25,6 +25,38 @@ fi
 mkdir -p "$DATA/workspace/inbox" "$DATA/workspace/work" \
          "$DATA/workspace/output" "$DATA/workspace/archive"
 
+# The host .env is authoritative. compose passes it in as container environment,
+# but Hermes loads /opt/data/.env with override=True, so a key the dashboard
+# wrote there would otherwise beat the host value. Rewrite the volume copy so
+# environment values win. Keys that exist only in the volume are left alone, and
+# an empty host value does not override (empty means "not set").
+if [ -f "$DATA/.env" ]; then
+  DATA="$DATA" /usr/bin/python3 - <<'PY'
+import os
+import re
+from pathlib import Path
+
+path = Path(os.environ["DATA"]) / ".env"
+assignment = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)=")
+changed = []
+out = []
+for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+    match = assignment.match(line)
+    if match:
+        name = match.group(1)
+        current = line.split("=", 1)[1].strip().strip("'\"")
+        host = os.environ.get(name, "").strip()
+        if host and host != current:
+            out.append(f"{name}={host}")
+            changed.append(name)
+            continue
+    out.append(line)
+if changed:
+    path.write_text("\n".join(out) + "\n", encoding="utf-8")
+    print("[seed] host .env overrides applied: " + ", ".join(sorted(set(changed))))
+PY
+fi
+
 # SearXNG settings are created independently of the profile check above, so a
 # volume that predates this image still gets them. The secret is generated once
 # and then persisted; editing engines later is a file edit on the volume.
@@ -41,15 +73,23 @@ if [ ! -f "$DATA/searxng/limiter.toml" ] && [ -f /opt/searxng-defaults/limiter.t
   cp /opt/searxng-defaults/limiter.toml "$DATA/searxng/limiter.toml"
 fi
 
-# Dashboard credentials live in the volume's config.yaml, not in .env: Hermes
+# Dashboard credentials live in the volume's config.yaml by default: Hermes
 # reads dashboard.basic_auth from there, stores the password as a scrypt hash,
 # and offers no runtime way to change it. Seeding admin/admin lets the dashboard
 # work on a fresh clone; `set-dashboard-password` rotates it in place.
+#
+# If the host .env sets HERMES_DASHBOARD_BASIC_AUTH_USERNAME/_PASSWORD, those win
+# over this block at runtime (Hermes resolves env before config.yaml), so the
+# seeded admin/admin is only a fallback.
 if [ -f "$DATA/config.yaml" ] && [ -x /usr/local/bin/dashboard-auth.py ]; then
   if /usr/bin/python3 /usr/local/bin/dashboard-auth.py ensure \
        --config "$DATA/config.yaml" --username admin --password admin; then
-    echo "[seed] dashboard login created: admin/admin"
-    echo "[seed] change it with: docker exec -it office-agent set-dashboard-password"
+    if [ -n "${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD:-}${HERMES_DASHBOARD_BASIC_AUTH_PASSWORD_HASH:-}" ]; then
+      echo "[seed] dashboard login is pinned by .env (HERMES_DASHBOARD_BASIC_AUTH_*); config.yaml fallback left as admin/admin"
+    else
+      echo "[seed] dashboard login created: admin/admin"
+      echo "[seed] change it with: docker exec -it office-agent set-dashboard-password"
+    fi
   fi
 fi
 

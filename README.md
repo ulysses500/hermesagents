@@ -45,16 +45,26 @@ cd hermesagents
 Everything below is run from this folder, on the host — never inside the
 container.
 
-### 2. Optional: pre-fill keys
-
-You can skip this and do it in the dashboard in step 5. If you prefer files:
+### 2. Fill in `.env`
 
 ```sh
-$EDITOR .env        # DEEPINFRA_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS
+cp .env.example .env
+$EDITOR .env        # DEEPINFRA_API_KEY, dashboard login, optional Telegram
 ```
 
-`.env` is committed with empty values, so the file always exists. Empty means
-"feature off", and the container logs say so.
+**This file is authoritative.** It is gitignored, and on every start the
+container copies its values over `/opt/data/.env`, so it beats anything the
+dashboard saved in the volume. Empty means "not set": the key is then left to
+the volume, or the feature stays off and the log says so.
+
+The dashboard login also comes from here by default:
+
+```sh
+HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin
+HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=change-me
+```
+
+Leave the password empty to keep the seeded `admin`/`admin` fallback.
 
 ### 3. Build and start
 
@@ -80,26 +90,33 @@ for the first few minutes.
 
 ### 5. Finish setup in the popup
 
-A **Finish setting up** popup appears on first login and asks for exactly two
-things. It also tells you where each one is written:
+The popup appears on first login and asks only for what is still missing. Where
+a value is written depends on what you chose in step 2:
 
 | Field | Saved to |
 |---|---|
-| Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY` |
-| New dashboard username + password | `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
+| Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY`, then synced back to `./.env` |
+| Dashboard username + password | `./.env` is authoritative; if you left the password blank, `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
 
-Press **Save**. If you changed the password, the dashboard restarts to apply it —
-this takes about a minute, the page reloads itself, and you may be sent to
-`/login` to sign in with the new username and password. The popup does not come
-back, because it records `onboarding.seen` in the same `config.yaml`.
+If `./.env` already contains `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` /
+`_PASSWORD`, the popup shows the login as read-only and says it is managed by
+`.env` — changing it there is the only thing that sticks.
+
+Press **Save**. If the password was written to `config.yaml`, the dashboard
+restarts to apply it — about a minute, then the page reloads and you may be
+sent to `/login`. The popup does not come back, because it records
+`onboarding.seen` in `config.yaml`.
 
 **Later** dismisses it only for the current browser session.
 
-Change the password at any time without the popup:
+Change a `config.yaml` password without the popup:
 
 ```sh
 docker exec -it office-agent set-dashboard-password
 ```
+
+If the login is pinned in `.env`, that command refuses and tells you to edit
+`.env` instead — env values beat `config.yaml` at runtime.
 
 ### 6. Optional: Telegram
 
@@ -149,7 +166,8 @@ are deliberately separate so an update can never wipe your setup.
 
 | Path | What it is | In git? |
 |---|---|---|
-| `.env` | Model key, Telegram token, allowed users. Empty by default | yes, empty |
+| `.env` | **Your local config**: model key, Telegram, dashboard login | no — copy from `.env.example` |
+| `.env.example` | The template, every value empty | yes |
 | `docker-compose.yml` | One service, the named volume, the dashboard port | yes |
 | `Dockerfile` | Hermes base + SearXNG + office toolchain | yes |
 | `seed/` | The starter profile copied into the volume **on first boot only** | yes |
@@ -158,6 +176,7 @@ are deliberately separate so an update can never wipe your setup.
 | `seed/skills/` | 61 bundled skills | yes |
 | `seed/workspace/AGENTS.md` | The full operating manual the agent reads | yes |
 | `plugins/onboarding/` | The first-run popup (backend route + injected UI) | yes |
+| `env-sync.py`, `envsync/` | Keeps `./.env` and `/opt/data/.env` identical | yes |
 | `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
 | `update-hermes.sh` | Updates Hermes from the published image | yes |
 | `update-profile.sh` | Pulls the repo, backs up, adds new skills | yes |
@@ -172,7 +191,7 @@ folder, so a clone into `hermesagents/` creates **`hermesagents_office-agent-dat
 | Path inside the container | What it holds | How it gets there |
 |---|---|---|
 | `/opt/data/config.yaml` | **Live settings**: model, agent, approvals, `mcp_servers`, `skills.enabled`, `dashboard.basic_auth` (username + scrypt hash), `onboarding.seen` | copied from `seed/` once, then edited by you and the popup |
-| `/opt/data/.env` | **Live keys**, including the model key saved by the popup | written by the popup; separate from the repo's `.env` |
+| `/opt/data/.env` | **Live keys**, including the model key and dashboard login | kept identical to the host `.env` by `envsync` |
 | `/opt/data/SOUL.md` | The agent's persona, as it currently is | copied once from `seed/` |
 | `/opt/data/workspace/` | Your working files: `inbox/`, `work/`, `output/`, `templates/`, `archive/` | created by the seeder on every boot |
 | `/opt/data/workspace/AGENTS.md` | The operating manual (file naming, intake, approvals) | copied once from `seed/` |
@@ -184,25 +203,46 @@ folder, so a clone into `hermesagents/` creates **`hermesagents_office-agent-dat
 | `/opt/data/searxng/settings.yml` | SearXNG engines and a generated `secret_key` | created once, on first boot |
 | `/opt/data/searxng/limiter.toml` | Upstream limiter defaults | copied once |
 
-### The two `.env` files
+### The two `.env` files stay in sync
 
-This trips people up, so explicitly:
+There are two copies for one reason: the host bind mount is how you edit it
+from outside, and `/opt/data/.env` is how the container's processes reach it.
 
-| | Repo `.env` (`./.env`) | Volume `.env` (`/opt/data/.env`) |
+| | `./.env` on the host | `/opt/data/.env` in the volume |
 |---|---|---|
-| Read by | `docker compose`, passed in at container start | Hermes' own runtime |
-| Written by | you, in an editor | the dashboard popup / Env page |
-| Survives `git pull` | yes (but local edits block the pull) | yes, it is in the volume |
-| Survives `docker compose down` | yes | yes |
-| Survives `docker compose down -v` | yes | **no** — volume is deleted |
+| Edited by | you, in an editor | the dashboard (Env page / popup) |
+| Mounted at | `/opt/host.env` | native volume path |
+| Survives `docker compose down -v` | yes, it lives on your disk | **no** — the volume is deleted |
+| Kept in sync | by the `envsync` service, every 2 seconds | same |
 
-Rule of thumb: set the model key **once**, in the popup. Only edit the repo
-`.env` if you want values applied before first boot; if you set both, keep them
-identical so it is obvious which one is in play.
+The `envsync` service merges the two **key by key** — comments and unrelated
+lines survive — and works in both directions:
 
-Dashboard credentials are a separate case: if `HERMES_DASHBOARD_BASIC_AUTH_*`
-is set in the repo `.env`, it overrides `dashboard.basic_auth` in `config.yaml` —
-the usual cause of "I changed the password and `admin`/`admin` still works".
+- edit a value on the host → the volume copy gets it
+- save a value in the dashboard → the host file gets it
+- if both sides changed the same key, **the host wins**
+- deleting a line on one side deletes it on the other
+- an empty value on the host (`KEY=`) does not override — delete the line
+  instead, so an unfilled template can never wipe your volume
+
+Syncing files does not change a running process's environment, so apply a change
+with:
+
+```sh
+docker compose restart office-agent    # ~10s, changed/added values
+docker compose up -d --force-recreate  # only for a brand-new key
+```
+
+Watch it happen:
+
+```sh
+docker compose logs -f office-agent | grep envsync
+# [envsync] host -> volume: DEEPINFRA_API_KEY
+```
+
+On a fresh volume the seeder also applies host values before the agent starts,
+so the first boot uses what you wrote in `.env` even before the watcher's first
+tick.
 
 ### Why `seed/` does not overwrite your volume
 
@@ -302,9 +342,8 @@ If you cloned before these scripts existed, or just want the files:
 git pull --ff-only
 ```
 
-A local edit to the tracked `.env` blocks that pull. Either
-`git stash push .env` first, or move the values into the dashboard and revert
-the file.
+`.env` is ignored by git, so a populated file never blocks a pull and can never
+be committed.
 
 Hermes' own `hermes update` refuses inside a container by design; the host is
 the only place an image can be rebuilt.
@@ -413,10 +452,20 @@ It fails closed without an auth provider. Check
 `dashboard.basic_auth` in `/opt/data/config.yaml`.
 
 **Changed the password but `admin`/`admin` still works**
-Something is overriding the stored hash. Hermes resolves
+The login is pinned in `.env`. Hermes resolves
 `HERMES_DASHBOARD_BASIC_AUTH_PASSWORD` (and `_PASSWORD_HASH`, `_USERNAME`)
-before `config.yaml`, so a value in the repo `.env` wins. Remove those keys and
-recreate the container.
+before `config.yaml`, so those lines win. Edit or remove them in `.env`, then
+`docker compose up -d --force-recreate`.
+
+**`.env` changes do nothing**
+Files sync automatically, but the process environment is read at start:
+`docker compose restart office-agent`, and use `--force-recreate` when the key
+did not exist before. Check the sync ran with
+`docker compose logs office-agent | grep envsync`.
+
+**Compose refuses to start: `.env` not found**
+The host `.env` is a bind mount, and compose is told not to create it (a
+missing file would become an empty directory). Run `cp .env.example .env`.
 
 **`./run: bad interpreter` or CRLF errors**
 The checkout got Windows line endings. `.gitattributes` forces LF; re-clone

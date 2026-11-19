@@ -41,6 +41,7 @@
   }
 
   function build(status) {
+    var managed = !!status.auth_managed_by_env;
     var overlay = el("div", "hs-overlay");
     overlay.id = "hs-overlay";
 
@@ -54,8 +55,11 @@
       el(
         "p",
         "hs-subtitle",
-        "Two values make this container useful. Both are stored inside the " +
-          "Docker volume, not in the repository."
+        managed
+          ? "The model key is stored in the Docker volume. The dashboard login " +
+            "comes from .env on the host, so it is shown here read-only."
+          : "Two values make this container useful. Both are stored inside the " +
+            "Docker volume, not in the repository."
       )
     );
 
@@ -65,7 +69,9 @@
       "Get a key at deepinfra.com/dash/api_keys.";
     if (status.model_key_set) {
       keyInput.placeholder = "Already set — leave blank to keep it";
-      keyHint = "Already set in " + status.env_path + ". Leave blank to keep it.";
+      keyHint = status.model_key_from_env
+        ? "Supplied by .env on the host. Edit it there to change it."
+        : "Already set in " + status.env_path + ". Leave blank to keep it.";
     }
 
     var userInput = textInput("hs-username", "text", "admin");
@@ -82,8 +88,22 @@
 
     var group = el("fieldset", "hs-group");
     group.appendChild(el("legend", "hs-legend", "Dashboard login"));
-    group.appendChild(field("Username", userInput, null));
-    group.appendChild(field("Password", passInput, authHint));
+    if (managed) {
+      group.appendChild(
+        el(
+          "p",
+          "hs-hint",
+          "Set in .env on the host as HERMES_DASHBOARD_BASIC_AUTH_USERNAME and " +
+            "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD (currently \"" +
+            (status.username || "admin") +
+            "\"). Edit .env there, then run " +
+            "docker compose up -d --force-recreate to apply a change."
+        )
+      );
+    } else {
+      group.appendChild(field("Username", userInput, null));
+      group.appendChild(field("Password", passInput, authHint));
+    }
     form.appendChild(group);
 
     var error = el("p", "hs-error");
@@ -124,8 +144,8 @@
 
       var payload = {};
       var key = keyInput.value.trim();
-      var username = userInput.value.trim();
-      var password = passInput.value;
+      var username = managed ? "" : userInput.value.trim();
+      var password = managed ? "" : passInput.value;
 
       if (key) payload.model_key = key;
       if (username && username !== status.username) payload.username = username;

@@ -27,13 +27,9 @@ for arg in "$@"; do
   esac
 done
 
-# A populated, tracked .env blocks git pull. Refuse early instead of leaving a
-# half-pulled checkout.
-if [ -n "$(git status --porcelain -- .env)" ]; then
-  echo "[profile] .env has local edits and is tracked by git."
-  echo "          Move the values to the dashboard, or: git stash push .env"
-  exit 1
-fi
+# Tracked files with local changes would make `git pull --ff-only` fail after
+# the backup has already been taken. Refuse early instead of leaving a
+# half-pulled checkout. .env is ignored, so it never blocks the pull.
 if ! git diff --quiet || ! git diff --cached --quiet; then
   echo "[profile] tracked files have local changes; commit or stash them first:"
   git status --short
