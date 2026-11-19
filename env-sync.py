@@ -30,6 +30,7 @@ from pathlib import Path
 HOST = Path(os.environ.get("HOST_ENV_FILE", "/opt/host.env"))
 VOLUME = Path(os.environ.get("VOLUME_ENV_FILE", "/opt/data/.env"))
 STATE = Path(os.environ.get("ENV_SYNC_STATE", "/opt/data/.envsync-state.json"))
+EXAMPLE = Path(os.environ.get("ENV_EXAMPLE_FILE", "/opt/env-defaults/.env.example"))
 INTERVAL = float(os.environ.get("ENV_SYNC_INTERVAL", "2"))
 
 ASSIGNMENT = re.compile(r"^(?:export\s+)?([A-Za-z_][A-Za-z0-9_]*)\s*=(.*)$")
@@ -103,69 +104,91 @@ def changed(before: dict[str, str], after: dict[str, str]) -> dict[str, str | No
     return {k: after.get(k) for k in keys if before.get(k) != after.get(k)}
 
 
+_ALLOWED: set[str] | None = None
+
+
+def allowlist() -> set[str]:
+    """Keys the host may inherit from the volume.
+
+    ``.env.example`` is the curated surface shipped in the image. Without it,
+    backfill would copy Hermes' internal generated keys into the host file.
+    """
+    global _ALLOWED
+    if _ALLOWED is None:
+        _ALLOWED = set(parse(EXAMPLE) or {})
+        if not _ALLOWED:
+            print(f"[envsync] no allowlist at {EXAMPLE}; backfill disabled", flush=True)
+    return _ALLOWED
+
+
 def tick(state: dict[str, dict[str, str]]) -> None:
     host = parse(HOST)
     volume = parse(VOLUME)
 
-    if host is None and volume is None:
-        return
     if host is None:
-        # The bind mount is missing (compose should have refused to start).
-        # Treat the volume as the only truth and say so once per change.
-        if volume is None:
-            return
-        host = dict(volume)
-
-    state_known = bool(state["host"] or state["volume"])
-
+        # compose refuses to start without the bind mount; nothing to do.
+        return
     if volume is None:
-        # Wait for Hermes to create its own .env on first start rather than
-        # racing it: the next tick merges into whatever it wrote.
+        # Hermes creates its own .env on first start; merge on a later tick
+        # rather than racing that write.
         return
 
-    if not state_known:
-        # First run against an existing volume (the base image seeds a large
-        # commented .env of its own). The host file is the source of truth, so
-        # push its non-empty keys into the volume once. Volume-only keys stay
-        # where they are and enter the baseline, so they are not replayed.
-        to_volume = {k: v for k, v in host.items() if v}
+    first = not (state["host"] or state["volume"])
+
+    if first:
+        # Existing volume (the base image ships a large commented .env) and/or
+        # an existing host file. Host wins for every non-empty key.
+        push = {k: v for k, v in host.items() if v}
+        if push:
+            apply(VOLUME, push)
+            for name in sorted(push):
+                print(f"[envsync] host -> volume: {name}", flush=True)
+            volume = parse(VOLUME) or {}
+    else:
+        host_changes = changed(state["host"], host)
+        volume_changes = changed(state["volume"], volume)
+
+        to_volume = {k: v for k, v in host_changes.items() if v is None or v != ""}
         if to_volume:
             apply(VOLUME, to_volume)
-            for name in sorted(to_volume):
+            volume = parse(VOLUME) or {}
+
+        to_host = {
+            k: v
+            for k, v in volume_changes.items()
+            if k not in host_changes and (k in allowlist() or k in host)
+        }
+        if to_host:
+            apply(HOST, to_host)
+            host = parse(HOST) or {}
+
+        for name in sorted(to_volume):
+            if to_volume[name] is None:
+                print(f"[envsync] removed from volume: {name}", flush=True)
+            else:
                 print(f"[envsync] host -> volume: {name}", flush=True)
-        state["host"] = dict(host)
-        state["volume"] = parse(VOLUME) or {}
-        save_state(state["host"], state["volume"])
-        return
+        for name in sorted(to_host):
+            if to_host[name] is None:
+                print(f"[envsync] removed from host: {name}", flush=True)
+            else:
+                print(f"[envsync] volume -> host: {name}", flush=True)
 
-    host_changes = changed(state["host"], host)
-    volume_changes = changed(state["volume"], volume)
-
-    to_volume = {
-        k: v for k, v in host_changes.items() if v is None or v != ""
+    # Backfill: a user-facing key that only the volume has. This covers volumes
+    # written before the sync existed, and dashboard saves made while the host
+    # file was empty. The allowlist keeps Hermes' internal generated keys
+    # (TERMINAL_*, BROWSER*, API_SERVER_KEY) out of the host file.
+    backfill = {
+        k: v
+        for k, v in volume.items()
+        if k in allowlist() and v and not host.get(k)
     }
-    to_host = {
-        k: v for k, v in volume_changes.items() if k not in host_changes
-    }
+    if backfill:
+        apply(HOST, backfill)
+        host = parse(HOST) or {}
+        for name in sorted(backfill):
+            print(f"[envsync] volume -> host (backfill): {name}", flush=True)
 
-    if to_volume:
-        apply(VOLUME, to_volume)
-    if to_host:
-        apply(HOST, to_host)
-
-    for name in sorted(to_volume):
-        if to_volume[name] is None:
-            print(f"[envsync] removed from volume: {name}", flush=True)
-        else:
-            print(f"[envsync] host -> volume: {name}", flush=True)
-    for name in sorted(to_host):
-        if to_host[name] is None:
-            print(f"[envsync] removed from host: {name}", flush=True)
-        else:
-            print(f"[envsync] volume -> host: {name}", flush=True)
-
-    # Re-read: another writer may have touched a file between read and write.
-    state["host"] = parse(HOST) or {}
+    state["host"] = host
     state["volume"] = parse(VOLUME) or {}
     save_state(state["host"], state["volume"])
 

@@ -260,6 +260,12 @@ Files sync within ~2s (`docker compose logs office-agent | grep envsync`), but a
 process's environment is fixed at start: `docker compose restart office-agent`.
 Use `--force-recreate` for a key that did not exist before.
 
+**Set a value in the dashboard but it is not in my `.env`**
+It lives in `/opt/data/.env`. The sync backfills keys declared in
+`.env.example` on its next tick (`volume -> host (backfill)` in
+`docker compose logs office-agent`). Custom keys are not copied automatically —
+add the line to `.env` yourself.
+
 **Compose error: bind source path does not exist**
 `.env` is bind-mounted and compose will not create it. `cp .env.example .env`.
 

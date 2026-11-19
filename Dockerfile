@@ -110,7 +110,10 @@ COPY searxng/dependencies.d/base /etc/s6-overlay/s6-rc.d/searxng/dependencies.d/
 # Host <-> volume .env sync. The host file is bind-mounted at /opt/host.env by
 # docker-compose; this longrun merges both directions so editing either one is
 # enough (a container restart is still what applies new values to processes).
+# .env.example is shipped alongside as the allowlist for backfilling values that
+# exist only in the volume.
 COPY env-sync.py /usr/local/bin/env-sync.py
+COPY .env.example /opt/env-defaults/.env.example
 COPY envsync/run /etc/s6-overlay/s6-rc.d/envsync/run
 COPY envsync/type /etc/s6-overlay/s6-rc.d/envsync/type
 COPY envsync/dependencies.d/base /etc/s6-overlay/s6-rc.d/envsync/dependencies.d/base

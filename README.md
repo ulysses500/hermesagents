@@ -225,6 +225,14 @@ lines survive — and works in both directions:
 - deleting a line on one side deletes it on the other
 - an empty value on the host (`KEY=`) does not override — delete the line
   instead, so an unfilled template can never wipe your volume
+- a user-facing key that exists only in the volume is copied **into** the host
+  file, so an existing volume is adopted on first run and dashboard saves made
+  while the file was empty are not lost
+
+`.env.example` doubles as that allowlist: only the keys it declares can move
+from the volume into your file on their own. Hermes' internal keys
+(`TERMINAL_*`, `BROWSER*`, `API_SERVER_KEY`) stay out. Add a key to both files
+if you want it managed this way.
 
 Syncing files does not change a running process's environment, so apply a change
 with:
@@ -486,6 +494,12 @@ Files sync automatically, but the process environment is read at start:
 `docker compose restart office-agent`, and use `--force-recreate` when the key
 did not exist before. Check the sync ran with
 `docker compose logs office-agent | grep envsync`.
+
+**Values are in the dashboard but not in my `.env`**
+They are in `/opt/data/.env`. The sync copies keys declared in `.env.example`
+back into the host file on its next tick — look for
+`volume -> host (backfill)` in the logs. A key that `.env.example` does not
+declare is not copied; add the line to `.env` yourself if you want it there.
 
 **Compose refuses to start: `.env` not found**
 The host `.env` is a bind mount, and compose is told not to create it (a
