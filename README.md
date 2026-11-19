@@ -177,6 +177,7 @@ are deliberately separate so an update can never wipe your setup.
 | `seed/workspace/AGENTS.md` | The full operating manual the agent reads | yes |
 | `plugins/onboarding/` | The first-run popup (backend route + injected UI) | yes |
 | `env-sync.py`, `envsync/` | Keeps `./.env` and `/opt/data/.env` identical | yes |
+| `watch-env.sh` | Optional: recreates the container when `.env` changes | yes |
 | `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
 | `update-hermes.sh` | Updates Hermes from the published image | yes |
 | `update-profile.sh` | Pulls the repo, backs up, adds new skills | yes |
@@ -243,6 +244,29 @@ docker compose logs -f office-agent | grep envsync
 On a fresh volume the seeder also applies host values before the agent starts,
 so the first boot uses what you wrote in `.env` even before the watcher's first
 tick.
+
+### Making changes apply automatically
+
+The sync above is automatic; applying values to the running agent is not,
+because a process reads its environment at startup. If you edit `.env` often,
+opt in to a host-side watcher:
+
+```sh
+./watch-env.sh              # recreate the container whenever .env changes
+./watch-env.sh --restart    # faster restart, but cannot introduce a new key
+./watch-env.sh --once       # apply the current file once and exit
+```
+
+It polls every 2 seconds, debounces editor double-writes, and prints what it
+did. `Ctrl-C` stops it. Because `--force-recreate` is the default, adding a new
+key works without thinking about it; `--restart` is the lighter option when you
+only change existing values.
+
+Two things to know before leaving it running:
+
+- a recreate interrupts in-flight conversations and takes a few seconds
+- saving a value on the dashboard updates `./.env`, so the watcher will also
+  recreate the container after a dashboard save
 
 ### Why `seed/` does not overwrite your volume
 

@@ -122,6 +122,9 @@ docker compose restart office-agent        # changed / added values
 docker compose up -d --force-recreate      # only for a brand-new key
 ```
 
+Or leave `./watch-env.sh` running and it re-creates the container within a few
+seconds of every save (see README, "Making changes apply automatically").
+
 | Variable | Where it comes from |
 |---|---|
 | `DEEPINFRA_API_KEY` | <https://deepinfra.com/dash/api_keys> |
