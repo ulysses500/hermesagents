@@ -42,6 +42,11 @@
 
   function build(status) {
     var managed = !!status.auth_managed_by_env;
+    // The prompt only carries the values that are actually missing. A key that
+    // is already set is not re-asked, and a login that is already configured
+    // (or pinned by .env) is not offered again.
+    var keyNeeded = !status.model_key_set;
+    var loginNeeded = !managed && !!status.password_is_default;
     var overlay = el("div", "hs-overlay");
     overlay.id = "hs-overlay";
 
@@ -55,56 +60,48 @@
       el(
         "p",
         "hs-subtitle",
-        managed
-          ? "The model key is stored in the Docker volume. The dashboard login " +
-            "comes from .env on the host, so it is shown here read-only."
-          : "Two values make this container useful. Both are stored inside the " +
+        keyNeeded && loginNeeded
+          ? "Two values make this container useful. Both are stored inside the " +
             "Docker volume, not in the repository."
+          : keyNeeded
+            ? "The dashboard login is already configured. Add the model key so " +
+              "the agent can answer."
+            : "The model key is already set. Choose a dashboard username and " +
+              "password."
       )
     );
 
-    var keyInput = textInput("hs-model-key", "password", "sk-…");
-    var keyHint =
-      "Saved to " + status.env_path + " as " + status.model_key_name + ". " +
-      "Get a key at deepinfra.com/dash/api_keys.";
-    if (status.model_key_set) {
-      keyInput.placeholder = "Already set — leave blank to keep it";
-      keyHint = status.model_key_from_env
-        ? "Supplied by .env on the host. Edit it there to change it."
-        : "Already set in " + status.env_path + ". Leave blank to keep it.";
+    var form = el("form", "hs-form");
+    var keyInput = null;
+    var userInput = null;
+    var passInput = null;
+
+    if (keyNeeded) {
+      keyInput = textInput("hs-model-key", "password", "sk-…");
+      var keyHint =
+        "Saved to " + status.env_path + " as " + status.model_key_name + ". " +
+        "Get a key at deepinfra.com/dash/api_keys.";
+      form.appendChild(field("Model API key", keyInput, keyHint));
     }
 
-    var userInput = textInput("hs-username", "text", "admin");
-    userInput.value = status.username || "admin";
+    if (loginNeeded) {
+      userInput = textInput("hs-username", "text", "admin");
+      userInput.value = status.username || "admin";
+      passInput = textInput("hs-password", "password", "••••••••");
 
-    var passInput = textInput("hs-password", "password", "••••••••");
-
-    var authHint =
-      "Saved to " + status.config_path + " → dashboard.basic_auth, as a scrypt " +
-      "hash. The dashboard restarts to apply it.";
-
-    var form = el("form", "hs-form");
-    form.appendChild(field("Model API key", keyInput, keyHint));
-
-    var group = el("fieldset", "hs-group");
-    group.appendChild(el("legend", "hs-legend", "Dashboard login"));
-    if (managed) {
+      var group = el("fieldset", "hs-group");
+      group.appendChild(el("legend", "hs-legend", "Dashboard login"));
+      group.appendChild(field("Username", userInput, null));
       group.appendChild(
-        el(
-          "p",
-          "hs-hint",
-          "Set in .env on the host as HERMES_DASHBOARD_BASIC_AUTH_USERNAME and " +
-            "HERMES_DASHBOARD_BASIC_AUTH_PASSWORD (currently \"" +
-            (status.username || "admin") +
-            "\"). Edit .env there, then run " +
-            "docker compose up -d --force-recreate to apply a change."
+        field(
+          "Password",
+          passInput,
+          "Saved to " + status.config_path + " → dashboard.basic_auth, as a " +
+            "scrypt hash. The dashboard restarts to apply it."
         )
       );
-    } else {
-      group.appendChild(field("Username", userInput, null));
-      group.appendChild(field("Password", passInput, authHint));
+      form.appendChild(group);
     }
-    form.appendChild(group);
 
     var error = el("p", "hs-error");
     error.style.display = "none";
@@ -122,7 +119,7 @@
     card.appendChild(form);
     overlay.appendChild(card);
     document.body.appendChild(overlay);
-    keyInput.focus();
+    (keyInput || userInput || passInput).focus();
 
     function fail(message) {
       error.textContent = message;
@@ -143,9 +140,9 @@
       error.style.display = "none";
 
       var payload = {};
-      var key = keyInput.value.trim();
-      var username = managed ? "" : userInput.value.trim();
-      var password = managed ? "" : passInput.value;
+      var key = keyInput ? keyInput.value.trim() : "";
+      var username = userInput ? userInput.value.trim() : "";
+      var password = passInput ? passInput.value : "";
 
       if (key) payload.model_key = key;
       if (username && username !== status.username) payload.username = username;
@@ -158,7 +155,7 @@
       }
 
       if (!payload.model_key && !payload.password && !payload.username) {
-        fail("Nothing to save. Fill in the model key or a new password.");
+        fail("Fill in the fields above first.");
         return;
       }
 
@@ -256,7 +253,9 @@
       })
       .then(function (status) {
         if (!status) return;
-        if (status.model_key_set && !status.password_is_default) return;
+        var keyNeeded = !status.model_key_set;
+        var loginNeeded = !status.auth_managed_by_env && !!status.password_is_default;
+        if (!keyNeeded && !loginNeeded) return;
         if (document.getElementById("hs-overlay")) return;
         build(status);
       })

@@ -86,6 +86,13 @@ If `.env` sets `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` / `_PASSWORD`, log in with
 those. Otherwise first boot created `admin` / `admin` in the volume's
 `config.yaml`. A **Finish setting up** popup then asks only for what is missing:
 
+| Already configured | Popup asks for |
+|---|---|
+| nothing | model key + username/password |
+| model key | username/password only |
+| login (changed, or pinned in `.env`) | model key only |
+| both | nothing |
+
 | Field | Saved to |
 |---|---|
 | Model API key | `/opt/data/.env`, then synced to `./.env` |
@@ -93,8 +100,8 @@ those. Otherwise first boot created `admin` / `admin` in the volume's
 
 The password is hashed with scrypt before it is written, the session-signing
 key is rotated (so other browser sessions are logged out), and the dashboard
-restarts once — about a minute — to apply it. When the login comes from `.env`,
-the popup shows it read-only instead.
+restarts once — about a minute — to apply it. The login section is not shown
+when `.env` pins it, so edit `.env` in that case.
 
 **Later** dismisses it for the current browser session only; it reappears next
 time until the missing values are set. For a `config.yaml` login you can also

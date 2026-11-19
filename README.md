@@ -90,17 +90,27 @@ for the first few minutes.
 
 ### 5. Finish setup in the popup
 
-The popup appears on first login and asks only for what is still missing. Where
-a value is written depends on what you chose in step 2:
+The popup appears only when something is still missing, and it shows **only the
+fields that are missing**:
+
+| What is already configured | What the popup asks for |
+|---|---|
+| nothing | model key + dashboard username/password |
+| model key present | username + password only |
+| login already changed | model key only |
+| login pinned in `.env` | model key only (never the login) |
+| both | nothing — no popup |
+
+Where a value is written depends on what you chose in step 2:
 
 | Field | Saved to |
 |---|---|
 | Model API key | `/opt/data/.env` as `DEEPINFRA_API_KEY`, then synced back to `./.env` |
-| Dashboard username + password | `./.env` is authoritative; if you left the password blank, `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
+| Dashboard username + password | `./.env` is authoritative; if it does not pin the login, `/opt/data/config.yaml` → `dashboard.basic_auth` (scrypt hash) |
 
-If `./.env` already contains `HERMES_DASHBOARD_BASIC_AUTH_USERNAME` /
-`_PASSWORD`, the popup shows the login as read-only and says it is managed by
-`.env` — changing it there is the only thing that sticks.
+A key is never re-asked once it exists anywhere. If `./.env` contains
+`HERMES_DASHBOARD_BASIC_AUTH_USERNAME` / `_PASSWORD`, the login section is not
+shown at all — only editing `.env` changes it.
 
 Press **Save**. If the password was written to `config.yaml`, the dashboard
 restarts to apply it — about a minute, then the page reloads and you may be
