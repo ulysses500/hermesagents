@@ -8,5 +8,5 @@
 # Secrets live in each machine's own .env. The tracked template is .env.example.
 .env
 
-# Local volume backups made by update-profile.sh
+# Local volume backups made by update.sh --backup / --force
 backups/

@@ -12,7 +12,7 @@ services:
       context: .
       args:
         # Hermes comes from the published image, never from this repo. Bump it
-        # with `./update-hermes.sh [version]`, or pin here.
+        # with `./update.sh` or HERMES_BASE, or pin here.
         HERMES_BASE: ${HERMES_BASE:-nousresearch/hermes-agent:stable}
         # Bump to pick up a newer SearXNG; see the ARG in the Dockerfile.
         SEARXNG_REF: ${SEARXNG_REF:-57ff753ad416b7bf27e59d72ae8c7cac93b56be4}

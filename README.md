@@ -187,8 +187,6 @@ are deliberately separate so an update can never wipe your setup.
 | `env-sync.py`, `envsync/` | Keeps `./.env` and `/opt/data/.env` identical | yes |
 | `watch-env.sh` | Optional: recreates the container when `.env` changes | yes |
 | `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
-| `update-hermes.sh` | Updates Hermes from the published image | yes |
-| `update-profile.sh` | Pulls the repo and adds missing profile files | yes |
 | `update.sh` | One command: Hermes stable + profile update | yes |
 | `backups/` | Volume tarballs made by `--backup` / `--force` | no (gitignored) |
 | `SETUP.md` | Per-OS install and troubleshooting | yes |
@@ -205,7 +203,7 @@ folder, so a clone into `hermesagents/` creates **`hermesagents_office-agent-dat
 | `/opt/data/SOUL.md` | The agent's persona, as it currently is | copied once from `seed/` |
 | `/opt/data/workspace/` | Your working files: `inbox/`, `work/`, `output/`, `templates/`, `archive/` | created by the seeder on every boot |
 | `/opt/data/workspace/AGENTS.md` | The operating manual (file naming, intake, approvals) | copied once from `seed/` |
-| `/opt/data/skills/` | Installed skills, one directory per skill | copied once; extended by `update-profile.sh` |
+| `/opt/data/skills/` | Installed skills, one directory per skill | copied once; extended by `update.sh` |
 | `/opt/data/sessions/` | Conversation history | written at runtime |
 | `/opt/data/memories/` | Long-term memory the agent has stored | written at runtime |
 | `/opt/data/state.db` | Gateway/dashboard state | written at runtime |
@@ -293,7 +291,7 @@ that is, on a genuinely fresh volume. Every later boot prints
 and rebuilds non-destructive.
 
 The practical consequence: **editing `seed/config.yaml` and rebuilding changes
-nothing on a machine that is already running.** Use `./update-profile.sh` to add
+nothing on a machine that is already running.** Use `./update.sh` to add
 new skills and create folders, and copy config changes by hand from the diff it
 prints.
 
@@ -376,31 +374,16 @@ SearXNG settings and plugin data stay in the volume.
 | `--no-build` | files only; no rebuild and no restart |
 | `--no-backup` | with `--force`, skip the automatic tarball |
 
-Pin a different base with `HERMES_BASE=... ./update.sh`.
-
-The granular paths still exist:
+Pin a specific release with, for example:
 
 ```sh
-./update-hermes.sh              # Hermes from Docker Hub (stable)
-./update-hermes.sh v0.24.0      # or pin a release
+HERMES_BASE=nousresearch/hermes-agent:v0.24.0 ./update.sh
 ```
 
-Runs `docker compose build --pull` (the only thing that moves the base image),
-recreates the container, and prints the version before and after. `/opt/data` is
-never touched.
+There is no separate Hermes-only or profile-only command; `update.sh` is the
+single entry point. `--no-build` is the files-only mode.
 
-```sh
-./update-profile.sh             # pull repo + rebuild + add new skills
-./update-profile.sh --force     # also overwrite existing skill files
-./update-profile.sh --no-build  # fast: skills and folders only
-```
-
-Pulls `--ff-only`, rebuilds **without** `--pull` (Hermes version unchanged),
-adds missing skills and workspace folders, then prints diffs for `config.yaml`,
-`SOUL.md`, and `AGENTS.md` without applying them. A backup is opt-in via
-`--backup`; `--force` takes one automatically because it can replace edits.
-
-If you cloned before these scripts existed, or just want the files:
+If you cloned before `update.sh` existed, or just want the files:
 
 ```sh
 git pull --ff-only

@@ -229,34 +229,22 @@ the container around the same volume, and adds missing skills and
 login, sessions and workspace files are not replaced.
 
 Add `--backup` for a volume tarball, `--force` to overwrite skill files (implies
-a backup), or `--no-build` for files only. Pin a base with `HERMES_BASE=...`.
+a backup), or `--no-build` for files only.
 
-The two granular paths remain:
-
-```sh
-./update-hermes.sh              # Hermes itself, from Docker Hub (stable)
-./update-hermes.sh v0.24.0      # or pin a release
-```
-
-Pulls a fresh base (`build --pull`), recreates the container, prints the old and
-new version. Does not touch `/opt/data`.
+Pin a release with:
 
 ```sh
-./update-profile.sh             # new skills, workspace folders, config diffs
-./update-profile.sh --force     # also overwrite existing skill files
-./update-profile.sh --no-build  # fast: copy skills without rebuilding
+HERMES_BASE=nousresearch/hermes-agent:v0.24.0 ./update.sh
 ```
 
-Pulls the repo, rebuilds without pulling a new Hermes base, adds missing skills
-and `workspace/{inbox,work,output,archive}`, then prints diffs for
-`config.yaml`, `SOUL.md`, and `workspace/AGENTS.md` without applying them. A
-volume backup is opt-in via `--backup`; `--force` takes one automatically.
+There is no separate Hermes-only or profile-only command; `update.sh` is the
+single entry point. `--no-build` copies missing files without rebuilding.
 
 `hermes update` inside the container is refused by design ("NOT updatable in
 place") — the host is the only place an image can be rebuilt.
 
-The seeder only writes to `/opt/data` when `SOUL.md` is absent, so both update
-paths keep your sessions, files, dashboard login, and `searxng/settings.yml`.
+The seeder only writes to `/opt/data` when `SOUL.md` is absent, so the update
+keeps your sessions, files, dashboard login, and `searxng/settings.yml`.
 
 ## Troubleshooting
 
