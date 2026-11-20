@@ -217,8 +217,21 @@ docker run --rm -v office-agent-data:/data -v "$PWD":/backup alpine \
 
 ## Updating a machine
 
-Two separate updates, because Hermes is in the image and your profile is in the
-volume.
+One command updates both Hermes and the profile:
+
+```sh
+cd hermesagents && ./update.sh
+```
+
+Pulls the repo, rebuilds with a fresh **stable** base (`build --pull`), recreates
+the container around the same volume, and adds missing skills and
+`workspace/{inbox,work,output,archive}`. `/opt/data`, `.env`, the dashboard
+login, sessions and workspace files are not replaced.
+
+Add `--backup` for a volume tarball, `--force` to overwrite skill files (implies
+a backup), or `--no-build` for files only. Pin a base with `HERMES_BASE=...`.
+
+The two granular paths remain:
 
 ```sh
 ./update-hermes.sh              # Hermes itself, from Docker Hub (stable)
@@ -234,10 +247,10 @@ new version. Does not touch `/opt/data`.
 ./update-profile.sh --no-build  # fast: copy skills without rebuilding
 ```
 
-Backs up the volume to `backups/` first, pulls the repo, rebuilds without
-pulling a new Hermes base, adds missing skills and `workspace/{inbox,work,output,archive}`,
-then prints diffs for `config.yaml`, `SOUL.md`, and `workspace/AGENTS.md`
-without applying them.
+Pulls the repo, rebuilds without pulling a new Hermes base, adds missing skills
+and `workspace/{inbox,work,output,archive}`, then prints diffs for
+`config.yaml`, `SOUL.md`, and `workspace/AGENTS.md` without applying them. A
+volume backup is opt-in via `--backup`; `--force` takes one automatically.
 
 `hermes update` inside the container is refused by design ("NOT updatable in
 place") — the host is the only place an image can be rebuilt.

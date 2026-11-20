@@ -188,8 +188,9 @@ are deliberately separate so an update can never wipe your setup.
 | `watch-env.sh` | Optional: recreates the container when `.env` changes | yes |
 | `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
 | `update-hermes.sh` | Updates Hermes from the published image | yes |
-| `update-profile.sh` | Pulls the repo, backs up, adds new skills | yes |
-| `backups/` | Volume tarballs made by `update-profile.sh` | no (gitignored) |
+| `update-profile.sh` | Pulls the repo and adds missing profile files | yes |
+| `update.sh` | One command: Hermes stable + profile update | yes |
+| `backups/` | Volume tarballs made by `--backup` / `--force` | no (gitignored) |
 | `SETUP.md` | Per-OS install and troubleshooting | yes |
 
 ### Inside the container — the `office-agent-data` volume
@@ -327,7 +328,8 @@ only copy in `work/`.
 ## Backup, restore, reset
 
 The volume holds everything that matters. Back it up before risky changes —
-`update-profile.sh` does this automatically.
+`./update.sh --backup` takes one; `--force` does so automatically. A normal
+update only adds missing files and does not replace anything.
 
 ```sh
 # backup (safe while running; stop first for a byte-exact copy)
@@ -353,8 +355,30 @@ migrations. When in doubt, dump the current volume first and compare.
 
 ## Updating
 
-Two independent paths: Hermes lives in the image, your profile lives in the
-volume.
+One command updates both: Hermes to **stable** and the profile's missing files.
+
+```sh
+cd hermesagents && ./update.sh
+```
+
+It pulls the repo, rebuilds with `--pull` from
+`nousresearch/hermes-agent:stable`, recreates the container around the same
+volume, then copies missing skills and workspace folders into `/opt/data`. It
+reports the Hermes version before and after, plus the skill count.
+
+Nothing is reinstalled: `.env`, the dashboard login, sessions, workspace,
+SearXNG settings and plugin data stay in the volume.
+
+| Flag | Effect |
+|---|---|
+| `--backup` | tarball the volume to `backups/` first |
+| `--force` | overwrite existing skill files (implies `--backup`) |
+| `--no-build` | files only; no rebuild and no restart |
+| `--no-backup` | with `--force`, skip the automatic tarball |
+
+Pin a different base with `HERMES_BASE=... ./update.sh`.
+
+The granular paths still exist:
 
 ```sh
 ./update-hermes.sh              # Hermes from Docker Hub (stable)
@@ -371,10 +395,10 @@ never touched.
 ./update-profile.sh --no-build  # fast: skills and folders only
 ```
 
-Backs the volume up to `backups/`, runs `git pull --ff-only`, rebuilds **without**
-`--pull` (Hermes version unchanged), adds missing skills and workspace folders,
-then prints diffs for `config.yaml`, `SOUL.md`, and `AGENTS.md` without applying
-them.
+Pulls `--ff-only`, rebuilds **without** `--pull` (Hermes version unchanged),
+adds missing skills and workspace folders, then prints diffs for `config.yaml`,
+`SOUL.md`, and `AGENTS.md` without applying them. A backup is opt-in via
+`--backup`; `--force` takes one automatically because it can replace edits.
 
 If you cloned before these scripts existed, or just want the files:
 
