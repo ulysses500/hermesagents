@@ -51,6 +51,13 @@ skills:
   # dashboard toggle has something to write to; platform-gated skills (the
   # macOS Apple set) and kanban-only skills stay hidden where they cannot run.
   disabled: []
+plugins:
+  # Standalone plugins are opt-in. The web scraper ships in the image under
+  # /opt/hermes/plugins/webscraper; listing it here makes a fresh volume load
+  # its six tools and the /scrape command on first boot. Bundled backends and
+  # platforms load without an entry; anything installed later is added by
+  # `hermes plugins enable <name>`.
+  enabled: [webscraper]
 mcp_servers:
   # Free, vendor-hosted MCP servers that need no account, key, or local
   # process. All are remote HTTP; Hermes connects on start.

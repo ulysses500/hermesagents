@@ -186,6 +186,7 @@ are deliberately separate so an update can never wipe your setup.
 | `seed/skills/` | 61 bundled skills | yes |
 | `seed/workspace/AGENTS.md` | The full operating manual the agent reads | yes |
 | `plugins/onboarding/` | The first-run popup (backend route + injected UI) | yes |
+| `plugins/webscraper/` | Web scraper plugin: 6 tools + `/scrape` (bundled, enabled) | yes |
 | `env-sync.py`, `envsync/` | Keeps `./.env` and `/opt/data/.env` identical | yes |
 | `watch-env.sh` | Optional: recreates the container when `.env` changes | yes |
 | `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
@@ -460,6 +461,39 @@ Two catalog entries are deliberately left off: `alltrails` (free, but its
 schemas are ~24K tokens — enable only while hiking) and `unreal-engine` (needs
 a local Unreal Editor, which this container does not have). The other 56
 catalog entries need OAuth or an API key and are installed on demand.
+
+### Plugins
+
+The image bundles the **Web Scraper** plugin and enables it on first boot
+(`plugins.enabled` in `seed/config.yaml`). It adds six tools and a `/scrape`
+command for turning pages into structured data:
+
+| Tool | Purpose |
+|---|---|
+| `scrape_page` | preview a page, detect repeated lists, suggest fields |
+| `scrape_extract` | deterministic CSS extraction, pagination, CSV/JSON export |
+| `scrape_smart` | infer a schema from plain English, then extract |
+| `scrape_job_start` / `_status` / `_cancel` | background jobs |
+
+```sh
+docker exec -it office-agent hermes plugins list
+docker exec -it office-agent hermes plugins doctor webscraper
+```
+
+Try it in Telegram:
+
+```text
+/scrape https://books.toscrape.com/
+/scrape https://books.toscrape.com/ | every book: title, price, rating, url
+```
+
+The HTTP tier works out of the box. The optional Patchright/Chrome tier is for
+JavaScript-only pages; the image has no Chrome, so those pages fall back with an
+error until a browser is added to the image. Plugin data and exports live under
+`/opt/data/plugin-data/webscraper`.
+
+To update the bundled copy, replace `plugins/webscraper/` in the repo and run
+`docker compose up -d --build`.
 
 ---
 

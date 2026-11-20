@@ -1,0 +1,206 @@
+# Web Scraper for Hermes Agent
+
+A native Hermes Agent plugin that turns web pages into structured data. Six tools and a `/scrape` command — no separate web server, no browser UI.
+
+- **HTTP tier** — `curl_cffi` with a real Chrome TLS fingerprint, HTTP/2, consistent browser headers, and manual redirect validation.
+- **Browser tier** — Patchright with installed Google Chrome, a persistent profile, matching user agent/locale/timezone, asset trimming, and humanized scrolling. Used automatically for JavaScript-only pages and soft blocks.
+- **Deterministic extraction** — CSS containers and fields, attributes, arrays, and pagination.
+- **LLM extraction** — plain-English instructions become a validated schema using Hermes' active model.
+- **Exports** — CSV, JSON, and JSONL under the Hermes data directory.
+- **Background jobs** — long runs continue outside the chat.
+
+> No scraper is undetectable. This plugin makes casual fingerprinting and bot checks harder. It does not solve CAPTCHAs, bypass logins, defeat paywalls, or evade a determined anti-bot system. Only collect data you have the right to use.
+
+## Install
+
+```bash
+hermes plugins install Haryshwa007/webraper
+hermes plugins enable webscraper
+hermes gateway restart
+```
+
+Hermes asks before installing the declared Python dependencies. The browser tier also needs Google Chrome; the HTTP tier works without it.
+
+Verify:
+
+```bash
+hermes plugins show webscraper
+hermes -z "/scrape help" --yolo
+```
+
+## Use it
+
+### Slash command
+
+```text
+/scrape <url>
+/scrape <url> | <instruction>
+/scrape status <job-id>
+/scrape cancel <job-id>
+```
+
+Examples:
+
+```text
+/scrape https://books.toscrape.com/
+/scrape https://books.toscrape.com/ | every book: title, price, rating, and URL
+```
+
+### Tools
+
+| Tool | Purpose |
+|---|---|
+| `scrape_page` | Preview title, metadata, text, headings, links, images, tables, JSON-LD, and repeated-list candidates. |
+| `scrape_extract` | Extract records with a container and named CSS fields; supports pagination. |
+| `scrape_smart` | Infer a schema from a plain-English instruction, then extract. |
+| `scrape_job_start` | Run an `extract` or `smart` scrape in the background. |
+| `scrape_job_status` | Check progress and artifact paths. |
+| `scrape_job_cancel` | Cancel a running job. |
+
+Hermes may defer plugin tools behind `tool_search`; the model discovers them on demand.
+
+### Field shape
+
+```json
+{
+  "container": "article.product_pod",
+  "fields": [
+    {"name": "title", "selector": "h3 a", "attr": "title"},
+    {"name": "price", "selector": ".price_color", "attr": "text"},
+    {"name": "url", "selector": "h3 a", "attr": "href"},
+    {"name": "image", "selector": "img", "attr": "src"}
+  ],
+  "pagination": {
+    "enabled": true,
+    "nextSelector": "li.next a",
+    "maxPages": 5,
+    "delayMs": 800,
+    "sameSite": true
+  }
+}
+```
+
+`attr` can be `text`, `html`, `href`, `src`, `srcset`, `content`, or any HTML attribute. Relative URLs are resolved against the page. `all: true` returns an array.
+
+## Output
+
+```text
+~/.hermes/plugin-data/webscraper/
+├── audit.jsonl
+├── profiles/
+└── runs/<id>/
+    ├── results.csv
+    ├── results.json
+    ├── results.jsonl
+    ├── summary.json
+    └── job.json
+```
+
+The tool result includes exact artifact paths. Writes stay inside the run directory.
+
+## Configuration
+
+Set these in `~/.hermes/config.yaml` under `plugins.entries.webscraper.settings`, or in the Desktop plugin settings page.
+
+| Key | Default | Meaning |
+|---|---|---|
+| `respect_robots` | `true` | Check robots.txt on every fetch. |
+| `max_pages` | `10` | Page cap per scrape (1–50). |
+| `max_records` | `2000` | Record cap per scrape. |
+| `delay_ms` | `800` | Base delay between paginated requests, jittered. |
+| `browser_mode` | `auto` | `auto`, `http`, or `browser`. |
+| `browser_headless` | `true` | Headless Chrome. |
+| `allowed_domains` | `[]` | If non-empty, only these domains and subdomains. |
+| `blocked_domains` | `[]` | Always deny these domains and subdomains. |
+
+Environment overrides:
+
+| Variable | Default |
+|---|---|
+| `WEBSCRAPER_RESPECT_ROBOTS` | `1` |
+| `WEBSCRAPER_MAX_PAGES` | `10` |
+| `WEBSCRAPER_MAX_RECORDS` | `2000` |
+| `WEBSCRAPER_DELAY_MS` | `800` |
+| `WEBSCRAPER_TIMEOUT_S` | `25` |
+| `WEBSCRAPER_MAX_BYTES` | `8388608` |
+| `WEBSCRAPER_RATE_PER_MIN` / `WEBSCRAPER_RATE_BURST` | `20` / `3` |
+| `WEBSCRAPER_BROWSER_MODE` | `auto` |
+| `WEBSCRAPER_BROWSER_HEADLESS` | `1` |
+| `WEBSCRAPER_BROWSER_PROFILE` | `default` |
+| `WEBSCRAPER_BROWSER_WAIT_MS` | `600` |
+| `WEBSCRAPER_ALLOW_PRIVATE` | off (development only) |
+| `WEBSCRAPER_ALLOWED_DOMAINS` / `WEBSCRAPER_BLOCKED_DOMAINS` | empty |
+| `WEBSCRAPER_PROXY` | empty (optional HTTP/SOCKS proxy) |
+| `WEBSCRAPER_DATA_DIR` | Hermes plugin data dir |
+| `WEBSCRAPER_USER_AGENT` | installed Chrome UA |
+
+Keep proxies and cookies in the Hermes secret scope or environment, never in `plugin.yaml`.
+
+## Security
+
+- **SSRF guard** on every hop: only `http`/`https`; userinfo rejected; localhost, private, loopback, link-local, multicast, metadata endpoints, and `.local`/`.internal` names blocked; DNS answers checked; the connected IP re-checked after the request.
+- **Redirect validation**: manual chain, max 5 hops, every target re-validated. The browser tier validates the final URL and blocks private hosts in its request interceptor.
+- **Caps**: 8 MB response, 25 s timeout, 50 pages, 2,000 records, 5 redirects, 3 concurrent jobs.
+- **Rate limits**: thread-safe token bucket per domain plus global concurrency.
+- **Robots.txt** on by default, cached for one hour.
+- **Redaction**: authorization headers, cookies, API keys, bearer tokens, and URL credentials are stripped from logs and output.
+- **Audit log**: URL, mode, status, engine, bytes, timing, and run id — never page content.
+- **Output sandbox**: writes are confined to the run directory.
+
+`allow_private` is for local development and tests only.
+
+## LLM extraction
+
+`scrape_smart` and `/scrape <url> | <instruction>` use `ctx.llm.complete_structured()` with the active Hermes model. No extra API key.
+
+Flow:
+
+1. Fetch the page.
+2. Build a minimized sample: title, counts, headings, detected lists, tables, cleaned HTML, and a text excerpt.
+3. Redact secrets; strip scripts, forms, styles, hidden inputs, and dangerous attributes.
+4. Ask the model for a container, fields, and a pagination selector.
+5. Validate selectors against the real HTML and measure coverage.
+6. Fall back to model extraction from page text only when CSS coverage is poor.
+
+Page content goes to the model only for explicit `scrape_smart` calls. Use `scrape_extract` with selectors for pages containing credentials.
+
+## Stealth, honestly
+
+- Real Chrome (`channel="chrome"`) rather than a bundled headless build.
+- TLS/HTTP2 fingerprint impersonation on the HTTP tier.
+- Chrome-major-matched UA and `sec-ch-ua`, locale `en-US`, `America/New_York`, 1440×900 viewport.
+- Persistent profile by default; an ephemeral profile if the lock is busy.
+- Images, fonts, and media blocked in the browser tier unless `WEBSCRAPER_BROWSER_ASSETS=1`.
+- Humanized scroll and jittered pacing.
+
+Not included: CAPTCHA solving, proxy rotation, login automation, per-request fingerprint randomization, or paywall bypass.
+
+## Development
+
+```bash
+python -m unittest discover -s tests
+```
+
+42 tests cover SSRF, redirects, content-type and size caps, robots, redaction, rate limits, CSS extraction, list detection, pagination, record caps, LLM schema inference and fallback, exports, tools, and background jobs.
+
+```text
+plugin.yaml              # manifest, deps, config schema
+__init__.py              # register tools, /scrape, bundled skill
+schemas.py               # model-facing tool schemas
+tools.py                 # JSON handlers + command formatting
+engine/
+  config.py              # settings, data paths
+  security.py            # SSRF, DNS, redirects, rate limits, robots, audit, redaction
+  fetch.py               # curl_cffi tier + Patchright tier
+  extract.py             # CSS records, overview, list detection, tables
+  llm.py                 # schema inference + fallback extraction
+  scrape.py              # preview/extract/smart orchestration
+  jobs.py                # background jobs
+  export.py              # CSV/JSON/JSONL/Markdown
+skills/webscraper/SKILL.md
+tests/
+```
+
+## License
+
+MIT

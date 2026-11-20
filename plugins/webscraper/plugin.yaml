@@ -1,0 +1,75 @@
+name: webscraper
+label: Web Scraper
+kind: standalone
+version: 1.0.0
+manifest_version: 2
+api_version: 1
+author: Haryshwa007
+license: MIT
+homepage: https://github.com/Haryshwa007/webraper
+description: >
+  Hermes-native web scraping with a fast TLS-impersonating HTTP tier and a
+  Patchright/Chrome fallback for JavaScript-heavy pages. Provides page preview
+  and repeated-list detection, deterministic CSS extraction with pagination,
+  LLM-assisted schema inference from plain English, background jobs, and
+  CSV/JSON/JSONL exports. All URLs pass an SSRF guard (public hosts only by
+  default), per-domain rate limits, redirect validation, size/time caps, and
+  an audit log. Balanced local stealth only: no CAPTCHA, login, or paywall
+  bypass.
+requires_hermes: ">=0.21.5"
+tags: [scraping, web, extraction, data, browser]
+provides_tools:
+  - scrape_page
+  - scrape_extract
+  - scrape_smart
+  - scrape_job_start
+  - scrape_job_status
+  - scrape_job_cancel
+provides_hooks: []
+python_dependencies:
+  - "lxml>=5.0,<7"
+  - "cssselect>=1.2,<2"
+  - "curl_cffi>=0.7,<0.14"
+  - "patchright>=1.40,<1.60"
+config_schema:
+  respect_robots:
+    type: bool
+    default: true
+    label: Respect robots.txt
+    description: Check robots.txt before every fetch. Recommended.
+  max_pages:
+    type: int
+    default: 10
+    label: Maximum pages
+    description: Upper bound on pages per scrape (1-50).
+  max_records:
+    type: int
+    default: 2000
+    label: Maximum records
+    description: Upper bound on extracted records per scrape.
+  delay_ms:
+    type: int
+    default: 800
+    label: Page delay (ms)
+    description: Base delay between paginated requests; jittered automatically.
+  browser_mode:
+    type: str
+    default: auto
+    choices: [auto, http, browser]
+    label: Fetch strategy
+    description: "auto = HTTP first, browser on soft blocks or JS-only pages."
+  browser_headless:
+    type: bool
+    default: true
+    label: Headless browser
+    description: Run the fallback browser headless. Headed is slightly harder to fingerprint.
+  allowed_domains:
+    type: list
+    default: []
+    label: Allowed domains
+    description: If non-empty, only these domains (and their subdomains) may be fetched.
+  blocked_domains:
+    type: list
+    default: []
+    label: Blocked domains
+    description: Domains (and subdomains) that must never be fetched.

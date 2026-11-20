@@ -90,6 +90,14 @@ RUN /opt/hermes/.venv/bin/python -m ensurepip --upgrade \
  && /opt/hermes/.venv/bin/python -c \
       "import pandas, numpy, matplotlib, pygount; print('analysis deps ok')"
 
+# Web scraper plugin dependencies (plugins/webscraper/plugin.yaml). Installed
+# here rather than left to plugin-install consent so the plugin works on first
+# boot. curl_cffi is the HTTP tier; patchright is the optional Chrome fallback.
+RUN /opt/hermes/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
+      "lxml>=5.0,<7" "cssselect>=1.2,<2" "curl_cffi>=0.7,<0.14" "patchright>=1.40,<1.60" \
+ && /opt/hermes/.venv/bin/python -c \
+      "import lxml, cssselect, curl_cffi, patchright; print('scraper deps ok')"
+
 # Sanitized office-agent profile. It is copied to /opt/seed at build time and
 # materialised into the /opt/data volume on first boot (see seed-and-run.sh),
 # because a bind-mounted volume would hide anything baked into /opt/data.
@@ -114,7 +122,6 @@ COPY searxng/dependencies.d/base /etc/s6-overlay/s6-rc.d/searxng/dependencies.d/
 # exist only in the volume.
 COPY env-sync.py /usr/local/bin/env-sync.py
 COPY .env.example /opt/env-defaults/.env.example
-COPY .env /opt/env-defaults/.env
 COPY envsync/run /etc/s6-overlay/s6-rc.d/envsync/run
 COPY envsync/type /etc/s6-overlay/s6-rc.d/envsync/type
 COPY envsync/dependencies.d/base /etc/s6-overlay/s6-rc.d/envsync/dependencies.d/base
@@ -123,6 +130,7 @@ COPY envsync/dependencies.d/base /etc/s6-overlay/s6-rc.d/envsync/dependencies.d/
 # overlay script the patch below injects into the SPA shell. Bundled plugins are
 # trusted and mounted automatically; see _plugin_api_mount_skip_reason.
 COPY plugins/onboarding /opt/hermes/plugins/onboarding
+COPY plugins/webscraper /opt/hermes/plugins/webscraper
 COPY plugins/onboarding/dashboard/onboarding.js \
      plugins/onboarding/dashboard/onboarding.css \
      /opt/hermes/hermes_cli/web_dist/assets/
