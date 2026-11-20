@@ -35,41 +35,27 @@ SSH remote). See [SETUP.md § 2](SETUP.md).
 
 ## Setup, in order
 
-### 1. Get the code and fill in `.env` — one step
+### 1. Get the code
 
 ```sh
-git clone https://github.com/ulysses500/hermesagents.git && cd hermesagents && ./setup.sh
+git clone https://github.com/ulysses500/hermesagents.git
+cd hermesagents
 ```
 
-`setup.sh` creates `.env` from `.env.example` if it is missing (mode 600), opens
-it in `$VISUAL` / `$EDITOR` / `nano` / `vim` / `vi`, and when you close the
-editor it prints which required keys are still empty. It never overwrites an
-existing `.env` and never prints a value.
+Everything below is run from this folder, on the host — never inside the
+container.
 
-Then start the stack. Or use `./setup.sh --start` and it runs this for you as
-soon as the editor closes:
-
-```sh
-docker compose up -d --build
-```
-
-Git cannot do the editor itself: it never executes code from a repository during
-`git clone`, so one command after the clone is the shortest safe sequence.
-
-Manual alternative for scripts or an IDE:
+### 2. Fill in `.env`
 
 ```sh
 cp .env.example .env
 $EDITOR .env        # DEEPINFRA_API_KEY, dashboard login, optional Telegram
 ```
 
-Everything below is run from this folder, on the host — never inside the
-container.
-
-**`.env` is authoritative.** It is gitignored, and on every start the container
-copies its values over `/opt/data/.env`, so it beats anything the dashboard
-saved in the volume. Empty means "not set": the key is then left to the volume,
-or the feature stays off and the log says so.
+**This file is authoritative.** It is gitignored, and on every start the
+container copies its values over `/opt/data/.env`, so it beats anything the
+dashboard saved in the volume. Empty means "not set": the key is then left to
+the volume, or the feature stays off and the log says so.
 
 The dashboard login also comes from here by default:
 
@@ -80,7 +66,7 @@ HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=change-me
 
 Leave the password empty to keep the seeded `admin`/`admin` fallback.
 
-### 2. Build and start
+### 3. Build and start
 
 ```sh
 docker compose up -d --build
@@ -94,7 +80,7 @@ container running; the logs are only a viewer.
 `docker compose up -d` on later runs reuses the built image. It does **not**
 pick up a new Hermes version — see [Updating](#updating).
 
-### 3. Open the dashboard
+### 4. Open the dashboard
 
 <http://localhost:9119>
 
@@ -102,7 +88,7 @@ First-boot login is **`admin` / `admin`**. Nothing off this machine can reach
 the port (it is bound to `127.0.0.1`), which is why that default is acceptable
 for the first few minutes.
 
-### 4. Finish setup in the popup
+### 5. Finish setup in the popup
 
 The popup appears only when something is still missing, and it shows **only the
 fields that are missing**:
@@ -115,7 +101,7 @@ fields that are missing**:
 | login pinned in `.env` | model key only (never the login) |
 | both | nothing — no popup |
 
-Where a value is written depends on what you chose in step 1:
+Where a value is written depends on what you chose in step 2:
 
 | Field | Saved to |
 |---|---|
@@ -142,7 +128,7 @@ docker exec -it office-agent set-dashboard-password
 If the login is pinned in `.env`, that command refuses and tells you to edit
 `.env` instead — env values beat `config.yaml` at runtime.
 
-### 5. Optional: Telegram
+### 6. Optional: Telegram
 
 Create a **dedicated** bot with [@BotFather](https://t.me/BotFather) (`/newbot`)
 and enter the token on the dashboard's **Channels → Telegram** page (there is a
@@ -158,7 +144,7 @@ your network uses the same token, messages land on whichever wins the race —
 the classic "it answered twice, then went silent". Use a second bot, or stop the
 other gateway.
 
-### 6. Check that it works
+### 7. Check that it works
 
 ```sh
 # agent is up
@@ -203,7 +189,6 @@ are deliberately separate so an update can never wipe your setup.
 | `plugins/webscraper/` | Web scraper plugin: 6 tools + `/scrape` (bundled, enabled) | yes |
 | `env-sync.py`, `envsync/` | Keeps `./.env` and `/opt/data/.env` identical | yes |
 | `watch-env.sh` | Optional: recreates the container when `.env` changes | yes |
-| `setup.sh` | One step after clone: create `.env`, open the editor, report empty keys | yes |
 | `seed-and-run.sh` | First-boot seeder, run inside the container | yes |
 | `update-hermes.sh` | Updates Hermes from the published image | yes |
 | `update-profile.sh` | Pulls the repo, backs up, adds new skills | yes |

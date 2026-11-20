@@ -22,40 +22,32 @@ minutes for the first build.
   Log out and back in so the group change applies, then check with
   `docker run --rm hello-world`.
 
-## 2. Clone and set up in one step
+## 2. Clone the repository
 
 The repository is private, so the clone needs credentials. A GitHub password
 will not work — use a personal access token with **`repo`** scope as the
 password, or authenticate `gh` first.
 
 ```sh
-git clone https://github.com/ulysses500/hermesagents.git && cd hermesagents && ./setup.sh
+# option A: token
+git clone https://github.com/ulysses500/hermesagents.git
 #   Username: <your-github-username>
 #   Password: <personal access token>
-```
 
-`setup.sh` creates `.env` from `.env.example` when needed (mode 600), opens it,
-and reports empty keys when the editor closes. It never overwrites an existing
-`.env` and never prints a value.
-
-Using `gh` instead:
-
-```sh
+# option B: gh cli
 gh auth login
 gh repo clone ulysses500/hermesagents
-cd hermesagents
-./setup.sh
 ```
 
-## 3. Build and start
+## 3. Fill in `.env`, then build and start
 
 ```sh
+cd hermesagents
+cp .env.example .env        # required: .env is a bind mount, not tracked
+$EDITOR .env                # model key, dashboard login, optional Telegram
 docker compose up -d --build
 docker compose logs -f
 ```
-
-Or skip the separate start: `./setup.sh --start` opens the editor and runs the
-build as soon as it closes.
 
 `.env` is local to this machine and gitignored. On every start the container
 merges its values into `/opt/data/.env`, so what you write here wins. A file
@@ -282,8 +274,7 @@ It lives in `/opt/data/.env`. The sync backfills keys declared in
 add the line to `.env` yourself.
 
 **Compose error: bind source path does not exist**
-`.env` is bind-mounted and compose will not create it. Run `./setup.sh` (it
-creates and opens the file), or `cp .env.example .env`.
+`.env` is bind-mounted and compose will not create it. `cp .env.example .env`.
 
 **`./run: bad interpreter` or CRLF errors**
 The checkout got Windows line endings. `.gitattributes` forces LF; re-clone
