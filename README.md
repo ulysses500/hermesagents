@@ -40,6 +40,8 @@ SSH remote). See [SETUP.md § 2](SETUP.md).
 ```sh
 git clone https://github.com/ulysses500/hermesagents.git
 cd hermesagents
+cp .env.example .env
+$EDITOR .env        # DEEPINFRA_API_KEY, dashboard login, optional Telegram
 ```
 
 Everything below is run from this folder, on the host — never inside the
@@ -47,10 +49,6 @@ container.
 
 ### 2. Fill in `.env`
 
-```sh
-cp .env.example .env
-$EDITOR .env        # DEEPINFRA_API_KEY, dashboard login, optional Telegram
-```
 
 **This file is authoritative.** It is gitignored, and on every start the
 container copies its values over `/opt/data/.env`, so it beats anything the
