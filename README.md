@@ -25,7 +25,7 @@ Desktop setup, moving data between machines) see [SETUP.md](SETUP.md).
 | Docker | Docker Desktop (macOS / Windows) or Docker Engine + compose plugin (Ubuntu) |
 | Disk | ~6 GB free (image is ~4 GB, plus volume and build cache) |
 | RAM | ~2 GB free |
-| Model key | A DeepInfra API key — <https://deepinfra.com/dash/api_keys> (free to create) |
+| Model key | A DeepInfra API key — <https://deepinfra.com/dash/api_keys> |
 | Telegram (optional) | A bot token from [@BotFather](https://t.me/BotFather) and your numeric ID from [@userinfobot](https://t.me/userinfobot) |
 
 The repo is private, so cloning needs a GitHub token with `repo` scope (or an
