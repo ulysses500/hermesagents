@@ -25,6 +25,19 @@ fi
 mkdir -p "$DATA/workspace/inbox" "$DATA/workspace/work" \
          "$DATA/workspace/output" "$DATA/workspace/archive"
 
+# Hermes treats standalone plugins as opt-in. A new volume gets the entry from
+# seed/config.yaml; an older volume only needs it once. Add it here so pulling
+# the repo is enough - no manual `hermes plugins enable` after an update.
+# Skipped when the name already appears in either plugins list, so an explicit
+# disable is not overridden.
+if ! grep -qE '^[[:space:]]*-[[:space:]]*webscraper([[:space:]]|$)' "$DATA/config.yaml" 2>/dev/null; then
+  if hermes plugins enable webscraper --no-allow-tool-override >/dev/null 2>&1; then
+    echo "[seed] enabled bundled plugin: webscraper"
+  else
+    echo "[seed] WARNING: could not enable webscraper; run: hermes plugins enable webscraper" >&2
+  fi
+fi
+
 # The host .env is authoritative. compose passes it in as container environment,
 # but Hermes loads /opt/data/.env with override=True, so a key the dashboard
 # wrote there would otherwise beat the host value. Rewrite the volume copy so
