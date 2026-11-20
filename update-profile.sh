@@ -55,6 +55,8 @@ fi
 echo "[profile] pulling repo..."
 git pull --ff-only
 
+old_version=$(docker exec "$CONTAINER" hermes --version 2>/dev/null | head -1 || true)
+
 backup=
 if [ "$BACKUP" -eq 1 ]; then
   mkdir -p backups
@@ -91,6 +93,11 @@ while [ $i -lt 60 ]; do
   i=$((i + 1))
   sleep 3
 done
+
+if [ "$PULL" -eq 1 ]; then
+  new_version=$(docker exec "$CONTAINER" hermes --version 2>/dev/null | head -1 || true)
+  echo "[profile] Hermes: ${old_version:-(not running)} -> ${new_version:-(no answer)}"
+fi
 
 before=$(docker compose exec -T "$CONTAINER" sh -c 'find /opt/data/skills -name SKILL.md | wc -l')
 
