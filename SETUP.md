@@ -44,7 +44,7 @@ gh repo clone ulysses500/hermesagents
 ```sh
 cd hermesagents
 cp .env.example .env        # required: .env is a bind mount, not tracked
-$EDITOR .env                # model key, dashboard login, optional Telegram
+nano .env                   # model key, dashboard login, optional Telegram
 docker compose up -d --build
 docker compose logs -f
 ```
@@ -124,7 +124,7 @@ write the same values, because the `envsync` service keeps `./.env` and
 ### Option A — in `.env` on the host
 
 ```sh
-$EDITOR .env
+nano .env
 docker compose restart office-agent        # changed / added values
 docker compose up -d --force-recreate      # only for a brand-new key
 ```
