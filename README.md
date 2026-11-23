@@ -491,13 +491,15 @@ Try it in Telegram:
 /scrape https://books.toscrape.com/ | every book: title, price, rating, url
 ```
 
-The HTTP tier works out of the box. The optional Patchright/Chrome tier is for
-JavaScript-only pages; the image has no Chrome, so those pages fall back with an
-error until a browser is added to the image. Plugin data and exports live under
+Both tiers work out of the box. Rendered fetches reuse the Chromium Hermes
+already ships for its browser tool (`/opt/hermes/tools/chromium-*`), so
+JavaScript-only pages render without adding a browser to the image. Firefox is
+optional and needs `playwright install firefox`; the plugin falls back to
+Chromium when it is absent. Plugin data and exports live under
 `/opt/data/plugin-data/webscraper`.
 
 To update the bundled copy, replace `plugins/webscraper/` in the repo and run
-`docker compose up -d --build`.
+`./update.sh`.
 
 ---
 
