@@ -69,6 +69,9 @@ def _apply_options(settings: Settings, request: dict[str, Any]) -> Settings:
     browser = str(request.get("browser") or options.get("browser") or "").strip().lower()
     if browser in {"http", "browser", "auto"}:
         changes["browser_mode"] = browser
+    engine = str(request.get("engine") or options.get("engine") or "").strip().lower()
+    if engine and engine != "auto":
+        changes["browser_engine"] = engine
     if options.get("respect_robots") is False:
         changes["respect_robots"] = False
     if options.get("proxy"):

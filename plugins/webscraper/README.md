@@ -2,8 +2,8 @@
 
 A native Hermes Agent plugin that turns web pages into structured data. Six tools and a `/scrape` command — no separate web server, no browser UI.
 
-- **HTTP tier** — `curl_cffi` with a real Chrome TLS fingerprint, HTTP/2, consistent browser headers, and manual redirect validation.
-- **Browser tier** — Patchright with installed Google Chrome, a persistent profile, matching user agent/locale/timezone, asset trimming, and humanized scrolling. Used automatically for JavaScript-only pages and soft blocks.
+- **HTTP tier** — `curl_cffi` with a real browser TLS fingerprint, HTTP/2, consistent headers, and manual redirect validation.
+- **Browser tier** — renders with whichever supported browser is installed: Chrome, Edge, Brave, or Firefox first, then other Chromium builds and a bundled Chromium backup. Each engine sends a matching user agent, client hints, and TLS profile.
 - **Deterministic extraction** — CSS containers and fields, attributes, arrays, and pagination.
 - **LLM extraction** — plain-English instructions become a validated schema using Hermes' active model.
 - **Exports** — CSV, JSON, and JSONL under the Hermes data directory.
@@ -19,7 +19,11 @@ hermes plugins enable webscraper
 hermes gateway restart
 ```
 
-Hermes asks before installing the declared Python dependencies. The browser tier also needs Google Chrome; the HTTP tier works without it.
+Hermes asks before installing the declared Python dependencies. The HTTP tier works on its own; the browser tier uses any installed Chrome, Edge, Brave, or Firefox. Firefox additionally needs Playwright's Firefox build:
+
+```bash
+python -m playwright install firefox
+```
 
 Verify:
 
@@ -29,6 +33,17 @@ hermes -z "/scrape help" --yolo
 ```
 
 ## Use it
+
+Just ask in plain language — the plugin ships routing guidance so the model
+reaches for these tools instead of writing `requests` code:
+
+```text
+Scrape https://books.toscrape.com/ and give me every title, price, and URL
+```
+
+The guidance is injected as a system prompt section, so it applies to each
+**new** session (restart the gateway after install). The bundled skill is also
+listed with the same trigger phrases.
 
 ### Slash command
 
@@ -59,6 +74,18 @@ Examples:
 
 Hermes may defer plugin tools behind `tool_search`; the model discovers them on demand.
 
+### Browsers
+
+Rendered fetches use the best installed browser, in this order:
+
+1. **Chrome** 2. **Edge** 3. **Brave** 4. **Firefox** 5. **Chromium** 6. Vivaldi, Opera, Arc, Yandex, Thorium, Helium 7. **Bundled Chromium**
+
+Detection is filesystem-based on macOS, Linux, and Windows, cached for an hour in `browsers.json`. If a launch fails, the next candidate is tried automatically; the result reports which one won (`engine: "patchright:brave"`, `stealth: "patched"`).
+
+Pass `engine` to any tool to pick one explicitly (`chrome`, `edge`, `brave`, `firefox`, `bundled`, …), or set `browser_engine` in config. A custom binary is available through `WEBSCRAPER_BROWSER_PATH`.
+
+Firefox renders through Playwright, not Patchright, so it gets stock Firefox fingerprinting (`stealth: "standard"`) rather than Chromium patches. It needs `python -m playwright install firefox` once; `browser_auto_install: true` runs that automatically on first use.
+
 ### Field shape
 
 ```json
@@ -87,7 +114,8 @@ Hermes may defer plugin tools behind `tool_search`; the model discovers them on 
 ```text
 ~/.hermes/plugin-data/webscraper/
 ├── audit.jsonl
-├── profiles/
+├── browsers.json            # detected browsers, cached for an hour
+├── profiles/<engine>-<major>/
 └── runs/<id>/
     ├── results.csv
     ├── results.json
@@ -109,7 +137,12 @@ Set these in `~/.hermes/config.yaml` under `plugins.entries.webscraper.settings`
 | `max_records` | `2000` | Record cap per scrape. |
 | `delay_ms` | `800` | Base delay between paginated requests, jittered. |
 | `browser_mode` | `auto` | `auto`, `http`, or `browser`. |
-| `browser_headless` | `true` | Headless Chrome. |
+| `browser_headless` | `true` | Headless rendering. |
+| `browser_engine` | `auto` | Preferred browser: `auto`, `chrome`, `edge`, `brave`, `firefox`, `chromium`, `bundled`, … |
+| `browser_engine_order` | `[]` | Explicit preference order, e.g. `brave, chrome, edge, firefox`. |
+| `browser_path` | `""` | Absolute path to a specific browser binary. |
+| `browser_auto_install` | `false` | Download Playwright's Firefox build on first use. |
+| `impersonate` | `auto` | TLS impersonation target; `auto` matches the selected browser. |
 | `allowed_domains` | `[]` | If non-empty, only these domains and subdomains. |
 | `blocked_domains` | `[]` | Always deny these domains and subdomains. |
 
@@ -128,11 +161,16 @@ Environment overrides:
 | `WEBSCRAPER_BROWSER_HEADLESS` | `1` |
 | `WEBSCRAPER_BROWSER_PROFILE` | `default` |
 | `WEBSCRAPER_BROWSER_WAIT_MS` | `600` |
+| `WEBSCRAPER_BROWSER_ENGINE` | `auto` |
+| `WEBSCRAPER_BROWSER_ORDER` | empty |
+| `WEBSCRAPER_BROWSER_PATH` | empty |
+| `WEBSCRAPER_BROWSER_AUTO_INSTALL` | `0` |
+| `WEBSCRAPER_IMPERSONATE` | `auto` |
 | `WEBSCRAPER_ALLOW_PRIVATE` | off (development only) |
 | `WEBSCRAPER_ALLOWED_DOMAINS` / `WEBSCRAPER_BLOCKED_DOMAINS` | empty |
 | `WEBSCRAPER_PROXY` | empty (optional HTTP/SOCKS proxy) |
 | `WEBSCRAPER_DATA_DIR` | Hermes plugin data dir |
-| `WEBSCRAPER_USER_AGENT` | installed Chrome UA |
+| `WEBSCRAPER_USER_AGENT` | selected browser's UA |
 
 Keep proxies and cookies in the Hermes secret scope or environment, never in `plugin.yaml`.
 
@@ -166,12 +204,14 @@ Page content goes to the model only for explicit `scrape_smart` calls. Use `scra
 
 ## Stealth, honestly
 
-- Real Chrome (`channel="chrome"`) rather than a bundled headless build.
-- TLS/HTTP2 fingerprint impersonation on the HTTP tier.
-- Chrome-major-matched UA and `sec-ch-ua`, locale `en-US`, `America/New_York`, 1440×900 viewport.
-- Persistent profile by default; an ephemeral profile if the lock is busy.
+- Real installed browsers (Chrome, Edge, Brave, Firefox) rather than a bundled headless build.
+- TLS/HTTP2 fingerprint impersonation on the HTTP tier, matched to the selected engine.
+- Engine-accurate UA and `sec-ch-ua` (Firefox sends none), locale `en-US`, `America/New_York`, 1440×900 viewport.
+- Per-engine persistent profiles, so a Brave profile is never loaded by Edge; an ephemeral profile if the lock is busy.
 - Images, fonts, and media blocked in the browser tier unless `WEBSCRAPER_BROWSER_ASSETS=1`.
 - Humanized scroll and jittered pacing.
+
+Firefox is Playwright's stock build, so it carries a normal Firefox fingerprint rather than Patchright's Chromium patches. Reported as `stealth: "standard"` instead of `"patched"`.
 
 Not included: CAPTCHA solving, proxy rotation, login automation, per-request fingerprint randomization, or paywall bypass.
 
@@ -181,7 +221,7 @@ Not included: CAPTCHA solving, proxy rotation, login automation, per-request fin
 python -m unittest discover -s tests
 ```
 
-42 tests cover SSRF, redirects, content-type and size caps, robots, redaction, rate limits, CSS extraction, list detection, pagination, record caps, LLM schema inference and fallback, exports, tools, and background jobs.
+57 tests cover SSRF, redirects, content-type and size caps, robots, redaction, rate limits, CSS extraction, list detection, pagination, record caps, LLM schema inference and fallback, exports, tools, background jobs, browser discovery, fingerprint/UA consistency, profile isolation, and automatic tool routing.
 
 ```text
 plugin.yaml              # manifest, deps, config schema
@@ -190,8 +230,10 @@ schemas.py               # model-facing tool schemas
 tools.py                 # JSON handlers + command formatting
 engine/
   config.py              # settings, data paths
+  browsers.py            # installed-browser discovery + preference order
+  profile.py             # UA, client hints, impersonation target per engine
   security.py            # SSRF, DNS, redirects, rate limits, robots, audit, redaction
-  fetch.py               # curl_cffi tier + Patchright tier
+  fetch.py               # curl_cffi tier + Patchright/Playwright render tiers
   extract.py             # CSS records, overview, list detection, tables
   llm.py                 # schema inference + fallback extraction
   scrape.py              # preview/extract/smart orchestration

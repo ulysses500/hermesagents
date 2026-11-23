@@ -6,14 +6,17 @@ import json
 import os
 import random
 import re
+import sys
 import threading
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Iterable
 from urllib.parse import urljoin, urlparse
 
 from .config import Settings, profiles_dir, registration_identity
+from . import browsers, profile
+from .profile import Fingerprint
 from .security import (
     ScrapeError,
     audit,
@@ -79,6 +82,7 @@ class FetchResult:
     title: str = ""
     blocked: bool = False
     block_reason: str = ""
+    stealth: str = ""
     redirects: list[str] = field(default_factory=list)
 
     @property
@@ -96,55 +100,34 @@ class FetchResult:
             "contentType": self.content_type,
             "blocked": self.blocked,
             "blockReason": self.block_reason,
+            "stealth": self.stealth,
             "redirects": [redact_url(u) for u in self.redirects],
         }
 
 
-def chrome_version() -> str:
-    """Best-effort installed Chrome major version for a consistent UA."""
-    env = os.environ.get("WEBSCRAPER_CHROME_VERSION", "").strip()
-    if env:
-        return env.split(".")[0]
-    plist = Path("/Applications/Google Chrome.app/Contents/Info.plist")
-    try:
-        import plistlib
-
-        with plist.open("rb") as handle:
-            data = plistlib.load(handle)
-        return str(data.get("CFBundleShortVersionString", "136")).split(".")[0]
-    except Exception:
-        return "136"
-
-
-def browser_user_agent(settings: Settings) -> str:
-    if settings.user_agent:
-        return settings.user_agent
-    version = chrome_version()
-    return (
-        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
-        f"(KHTML, like Gecko) Chrome/{version}.0.0.0 Safari/537.36"
+def fingerprint_for(settings: Settings, browser: Any = None) -> Fingerprint:
+    """Resolve the identity shared by the HTTP and browser tiers."""
+    override_ua = settings.user_agent
+    override_impersonate = "" if settings.impersonate in {"", "auto"} else settings.impersonate
+    if browser is None:
+        browser = browsers.selected(settings)
+    if browser is not None:
+        engine, version = browser.engine, browser.version
+    else:
+        engine = settings.browser_engine if settings.browser_engine not in {"", "auto"} else "chrome"
+        version = ""
+    return profile.build(
+        engine,
+        version,
+        user_agent=override_ua,
+        impersonate=override_impersonate,
     )
 
 
 def browser_headers(settings: Settings, url: str, referer: str = "") -> dict[str, str]:
-    version = chrome_version()
-    headers = {
-        "User-Agent": browser_user_agent(settings),
-        "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,*/*;q=0.8",
-        "Accept-Language": "en-US,en;q=0.9",
-        "Accept-Encoding": "gzip, deflate, br",
-        "Upgrade-Insecure-Requests": "1",
-        "Sec-Fetch-Dest": "document",
-        "Sec-Fetch-Mode": "navigate",
-        "Sec-Fetch-Site": "same-origin" if referer else "none",
-        "Sec-Fetch-User": "?1",
-        "sec-ch-ua": f'"Chromium";v="{version}", "Google Chrome";v="{version}", "Not?A_Brand";v="99"',
-        "sec-ch-ua-mobile": "?0",
-        "sec-ch-ua-platform": '"macOS"',
-    }
-    if referer:
-        headers["Referer"] = referer
-    return headers
+    browser = browsers.selected(settings)
+    identity = fingerprint_for(settings, browser)
+    return dict(identity.headers) | ({"Referer": referer} if referer else {})
 
 
 def _charset(content_type: str, raw: bytes) -> str:
@@ -221,6 +204,7 @@ def fetch_http(
     rate_limiter(settings).acquire(host, should_cancel)
     timeout = timeout_s or settings.timeout_s
     redirects: list[str] = []
+    identity = fingerprint_for(settings)
     request_headers = dict(headers or browser_headers(settings, current, referer))
 
     for _hop in range(settings.max_redirects + 1):
@@ -232,6 +216,7 @@ def fetch_http(
             request_headers,
             timeout,
             should_cancel,
+            identity.impersonate,
         )
         if primary_ip and not settings.allow_private and ip_is_blocked(primary_ip):
             audit(
@@ -282,6 +267,7 @@ def fetch_http(
             content_type=content_type,
             blocked=blocked,
             block_reason=reason,
+            stealth=identity.stealth,
             redirects=redirects,
         )
         audit(
@@ -320,9 +306,10 @@ def _request_once(
     headers: dict[str, str],
     timeout: float,
     should_cancel: Callable[[], bool] | None,
+    impersonate: str = "chrome",
 ) -> tuple[int, Any, bytes, str, str]:
     if cffi_requests is not None:
-        session_kwargs: dict[str, Any] = {"impersonate": "chrome", "timeout": timeout}
+        session_kwargs: dict[str, Any] = {"impersonate": impersonate or "chrome", "timeout": timeout}
         if settings.proxy:
             session_kwargs["proxies"] = {"http": settings.proxy, "https": settings.proxy}
         session = cffi_requests.Session(**session_kwargs)
@@ -489,97 +476,100 @@ def _proxy_config(proxy: str) -> dict[str, str] | None:
     return config
 
 
-def fetch_browser(
+def _profile_location(browser: browsers.Browser, settings: Settings) -> tuple[Path, str]:
+    """Per-engine profile directory plus its lock key."""
+    root = profiles_dir()
+    name = settings.browser_profile or "default"
+    version_part = "bundled" if browser.bundled else (browser.major or "0")
+    target = root / f"{browser.engine}-{version_part}" / name
+    legacy = root / name
+    if browser.engine == "chrome" and browser.family == "chromium":
+        try:  # Adopt the single-profile layout used before multi-browser support.
+            if legacy.is_dir() and not target.exists():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                legacy.rename(target)
+        except Exception:
+            pass
+    target.mkdir(parents=True, exist_ok=True)
+    return target, f"{browser.engine}-{version_part}-{name}"
+
+
+def _install_route_guard(context: Any, settings: Settings, counter: dict[str, int]) -> None:
+    """Block non-web schemes and private hosts, and optionally drop heavy assets."""
+
+    def route_handler(route: Any, request: Any) -> None:
+        try:
+            parsed = urlparse(request.url)
+            if parsed.scheme not in {"http", "https", "data", "blob", "about"}:
+                counter["count"] += 1
+                route.abort()
+                return
+            if parsed.scheme in {"http", "https"} and _private_browser_host(parsed.hostname or ""):
+                counter["count"] += 1
+                route.abort()
+                return
+            if not settings.browser_load_assets and request.resource_type in {"image", "media", "font"}:
+                route.abort()
+                return
+            route.continue_()
+        except Exception:
+            try:
+                route.continue_()
+            except Exception:
+                pass
+
+    context.route("**/*", route_handler)
+
+
+def _render_chromium(
+    browser: browsers.Browser,
     url: str,
+    target: str,
     settings: Settings,
-    *,
-    wait_ms: int | None = None,
-    referer: str = "",
-    should_cancel: Callable[[], bool] | None = None,
+    identity: Fingerprint,
+    profile_dir: Path,
+    wait: int,
+    referer: str,
+    should_cancel: Callable[[], bool] | None,
 ) -> FetchResult:
-    """Render a page in Patchright/Chrome with a persistent local profile."""
+    from patchright.sync_api import sync_playwright
+
     started = time.monotonic()
-    target = validate_url(url, settings)
-    if settings.respect_robots:
-        decision = robots_allowed(target, settings, should_cancel)
-        if not decision.allowed:
-            raise ScrapeError(decision.reason, "robots_blocked", 403)
-    rate_limiter(settings).acquire(urlparse(target).hostname or "", should_cancel)
-
-    try:
-        from patchright.sync_api import sync_playwright
-    except Exception as exc:
-        raise ScrapeError(
-            "The browser tier needs Patchright. Install it with: uv pip install patchright",
-            "missing_dependency",
-            500,
-        ) from exc
-
-    lock = _ProfileLock(settings.browser_profile)
-    owned_lock = lock.acquire()
-    if owned_lock:
-        profile_dir = profiles_dir() / settings.browser_profile
-    else:
-        profile_dir = profiles_dir() / f"ephemeral-{os.getpid()}-{int(time.time() * 1000) % 100000}"
-    profile_dir.mkdir(parents=True, exist_ok=True)
-
     blocked_requests = {"count": 0}
-    wait = settings.browser_wait_ms if wait_ms is None else max(0, wait_ms)
+    launch_kwargs: dict[str, Any] = {
+        "headless": settings.browser_headless,
+        "user_data_dir": str(profile_dir),
+        "user_agent": identity.user_agent,
+        "locale": "en-US",
+        "timezone_id": "America/New_York",
+        "viewport": {"width": 1440, "height": 900},
+        "screen": {"width": 1440, "height": 900},
+        "args": [
+            "--disable-blink-features=AutomationControlled",
+            "--no-first-run",
+            "--no-default-browser-check",
+            "--disable-dev-shm-usage",
+        ],
+        "ignore_https_errors": False,
+    }
+    if browser.path:
+        launch_kwargs["executable_path"] = browser.path
+    proxy = _proxy_config(settings.proxy)
+    if proxy:
+        launch_kwargs["proxy"] = proxy
 
-    try:
-        with sync_playwright() as playwright:
-            launch_kwargs: dict[str, Any] = {
-                "channel": "chrome",
-                "headless": settings.browser_headless,
-                "user_data_dir": str(profile_dir),
-                "user_agent": browser_user_agent(settings),
-                "locale": "en-US",
-                "timezone_id": "America/New_York",
-                "viewport": {"width": 1440, "height": 900},
-                "screen": {"width": 1440, "height": 900},
-                "args": [
-                    "--disable-blink-features=AutomationControlled",
-                    "--no-first-run",
-                    "--no-default-browser-check",
-                    "--disable-dev-shm-usage",
-                ],
-                "ignore_https_errors": False,
-            }
-            proxy = _proxy_config(settings.proxy)
-            if proxy:
-                launch_kwargs["proxy"] = proxy
-            context = playwright.chromium.launch_persistent_context(**launch_kwargs)
-
-            def route_handler(route: Any, request: Any) -> None:
-                try:
-                    req_url = request.url
-                    parsed = urlparse(req_url)
-                    if parsed.scheme not in {"http", "https", "data", "blob", "about"}:
-                        blocked_requests["count"] += 1
-                        route.abort()
-                        return
-                    if parsed.scheme in {"http", "https"} and _private_browser_host(parsed.hostname or ""):
-                        blocked_requests["count"] += 1
-                        route.abort()
-                        return
-                    if not settings.browser_load_assets and request.resource_type in {
-                        "image",
-                        "media",
-                        "font",
-                    }:
-                        route.abort()
-                        return
-                    route.continue_()
-                except Exception:
-                    try:
-                        route.continue_()
-                    except Exception:
-                        pass
-
-            context.route("**/*", route_handler)
+    with sync_playwright() as playwright:
+        context = playwright.chromium.launch_persistent_context(**launch_kwargs)
+        try:
+            _install_route_guard(context, settings, blocked_requests)
             page = context.pages[0] if context.pages else context.new_page()
             context.set_default_timeout(min(45000, int(settings.timeout_s * 1000)))
-            response = page.goto(target, wait_until="domcontentloaded", timeout=int(settings.timeout_s * 1000), referer=referer or None)
+            response = page.goto(
+                target,
+                wait_until="domcontentloaded",
+                timeout=int(settings.timeout_s * 1000),
+                referer=referer or None,
+            )
             if wait:
                 page.wait_for_timeout(wait)
             _human_scroll(page, should_cancel)
@@ -589,8 +579,8 @@ def fetch_browser(
             if not settings.allow_private:
                 validate_url(final_url, settings)
             title = page.title()
-            elapsed = time.monotonic() - started
             blocked, reason = _looks_blocked(status, text)
+            engine = f"patchright:{browser.engine}"
             result = FetchResult(
                 url=url,
                 final_url=final_url,
@@ -598,12 +588,13 @@ def fetch_browser(
                 headers=dict(response.headers) if response is not None else {},
                 text=text,
                 bytes_read=len(text.encode("utf-8", errors="replace")),
-                elapsed_s=elapsed,
-                engine="patchright",
+                elapsed_s=time.monotonic() - started,
+                engine=engine,
                 content_type="text/html",
                 title=title,
                 blocked=blocked,
                 block_reason=reason,
+                stealth=identity.stealth,
             )
             audit(
                 {
@@ -611,28 +602,204 @@ def fetch_browser(
                     "url": redact_url(url),
                     "final": redact_url(final_url),
                     "status": status,
-                    "engine": "patchright",
+                    "engine": engine,
+                    "stealth": identity.stealth,
                     "bytes": result.bytes_read,
                     "blocked": blocked,
                     "blockedRequests": blocked_requests["count"],
                 }
             )
-            context.close()
             return result
-    except ScrapeError:
-        raise
-    except Exception as exc:
-        raise ScrapeError(f"Browser fetch failed: {_clean_exc(exc)}", "browser_failed", 502) from exc
-    finally:
-        if owned_lock:
-            lock.release()
-        else:
+        finally:
             try:
-                import shutil
-
-                shutil.rmtree(profile_dir, ignore_errors=True)
+                context.close()
             except Exception:
                 pass
+
+
+def _render_firefox(
+    browser: browsers.Browser,
+    url: str,
+    target: str,
+    settings: Settings,
+    identity: Fingerprint,
+    profile_dir: Path,
+    wait: int,
+    referer: str,
+    should_cancel: Callable[[], bool] | None,
+) -> FetchResult:
+    try:
+        from playwright.sync_api import sync_playwright
+    except Exception as exc:
+        raise ScrapeError(
+            "Firefox rendering needs Playwright. Install it with: uv pip install playwright",
+            "missing_dependency",
+            500,
+        ) from exc
+    if not browsers.firefox_build_available():
+        raise ScrapeError(
+            "Firefox rendering needs Playwright's Firefox build. Run: "
+            f"{sys.executable} -m playwright install firefox",
+            "missing_browser",
+            503,
+        )
+
+    started = time.monotonic()
+    blocked_requests = {"count": 0}
+    launch_kwargs: dict[str, Any] = {
+        "headless": settings.browser_headless,
+        "user_data_dir": str(profile_dir),
+        "user_agent": identity.user_agent,
+        "locale": "en-US",
+        "timezone_id": "America/New_York",
+        "viewport": {"width": 1440, "height": 900},
+        "ignore_https_errors": False,
+        # Firefox's own prompts can stall a headless render.
+        "firefox_user_prefs": {
+            "dom.max_script_run_time": 0,
+            "dom.max_chrome_script_run_time": 0,
+        },
+    }
+    proxy = _proxy_config(settings.proxy)
+    if proxy:
+        launch_kwargs["proxy"] = proxy
+
+    with sync_playwright() as playwright:
+        context = playwright.firefox.launch_persistent_context(**launch_kwargs)
+        try:
+            _install_route_guard(context, settings, blocked_requests)
+            page = context.pages[0] if context.pages else context.new_page()
+            context.set_default_timeout(min(45000, int(settings.timeout_s * 1000)))
+            response = page.goto(
+                target,
+                wait_until="domcontentloaded",
+                timeout=int(settings.timeout_s * 1000),
+                referer=referer or None,
+            )
+            if wait:
+                page.wait_for_timeout(wait)
+            _human_scroll(page, should_cancel)
+            status = int(response.status) if response is not None else 0
+            text = page.content()
+            final_url = page.url or target
+            if not settings.allow_private:
+                validate_url(final_url, settings)
+            title = page.title()
+            blocked, reason = _looks_blocked(status, text)
+            engine = "playwright:firefox"
+            result = FetchResult(
+                url=url,
+                final_url=final_url,
+                status=status,
+                headers=dict(response.headers) if response is not None else {},
+                text=text,
+                bytes_read=len(text.encode("utf-8", errors="replace")),
+                elapsed_s=time.monotonic() - started,
+                engine=engine,
+                content_type="text/html",
+                title=title,
+                blocked=blocked,
+                block_reason=reason,
+                stealth=identity.stealth,
+            )
+            audit(
+                {
+                    "event": "fetch",
+                    "url": redact_url(url),
+                    "final": redact_url(final_url),
+                    "status": status,
+                    "engine": engine,
+                    "stealth": identity.stealth,
+                    "bytes": result.bytes_read,
+                    "blocked": blocked,
+                    "blockedRequests": blocked_requests["count"],
+                }
+            )
+            return result
+        finally:
+            try:
+                context.close()
+            except Exception:
+                pass
+
+
+def _no_browser_message(settings: Settings) -> str:
+    installed = browsers.detect()
+    if not installed:
+        return (
+            "No supported browser was found. Install Chrome, Edge, Brave, or Firefox, "
+            "or run `playwright install chromium` for the bundled build."
+        )
+    listed = ", ".join(f"{item.name} ({item.engine})" for item in installed)
+    blocked = next((item.reason for item in installed if not item.usable), "")
+    hint = f" {blocked}" if blocked else ""
+    return f"No usable browser for this run. Detected: {listed}.{hint}"
+
+
+def fetch_browser(
+    url: str,
+    settings: Settings,
+    *,
+    wait_ms: int | None = None,
+    referer: str = "",
+    should_cancel: Callable[[], bool] | None = None,
+    engine: str | None = None,
+) -> FetchResult:
+    """Render a page in the best available browser, falling through on failure."""
+    target = validate_url(url, settings)
+    if settings.respect_robots:
+        decision = robots_allowed(target, settings, should_cancel)
+        if not decision.allowed:
+            raise ScrapeError(decision.reason, "robots_blocked", 403)
+    rate_limiter(settings).acquire(urlparse(target).hostname or "", should_cancel)
+
+    requested = (engine or settings.browser_engine or "auto").strip().lower()
+    if requested and requested != "auto" and requested != settings.browser_engine:
+        settings = replace(settings, browser_engine=requested)
+
+    found = browsers.candidates(settings)
+    if not found:
+        ok, _message = browsers.ensure_firefox(settings)
+        if ok:
+            found = browsers.candidates(settings, refresh=True)
+    if not found:
+        raise ScrapeError(_no_browser_message(settings), "no_browser", 503)
+
+    wait = settings.browser_wait_ms if wait_ms is None else max(0, wait_ms)
+    failures: list[str] = []
+    for browser in found:
+        identity = fingerprint_for(settings, browser)
+        profile_dir, lock_key = _profile_location(browser, settings)
+        lock = _ProfileLock(lock_key)
+        owned_lock = lock.acquire()
+        if not owned_lock:
+            profile_dir = profiles_dir() / f"ephemeral-{os.getpid()}-{int(time.time() * 1000) % 100000}"
+            profile_dir.mkdir(parents=True, exist_ok=True)
+        try:
+            if browser.family == "firefox":
+                return _render_firefox(
+                    browser, url, target, settings, identity, profile_dir, wait, referer, should_cancel
+                )
+            return _render_chromium(
+                browser, url, target, settings, identity, profile_dir, wait, referer, should_cancel
+            )
+        except ScrapeError:
+            raise
+        except Exception as exc:
+            failures.append(f"{browser.name}: {_clean_exc(exc)}")
+        finally:
+            if owned_lock:
+                lock.release()
+            else:
+                try:
+                    import shutil
+
+                    shutil.rmtree(profile_dir, ignore_errors=True)
+                except Exception:
+                    pass
+
+    detail = "; ".join(failures[:3]) or "no browser launched"
+    raise ScrapeError(f"Browser fetch failed: {detail}", "browser_failed", 502)
 
 
 def _human_scroll(page: Any, should_cancel) -> None:

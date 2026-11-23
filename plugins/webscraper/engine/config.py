@@ -135,6 +135,11 @@ class Settings:
     browser_profile: str = "default"
     browser_load_assets: bool = False
     browser_wait_ms: int = 600
+    browser_engine: str = "auto"  # auto | chrome | edge | brave | firefox | chromium | ...
+    browser_engine_order: list[str] = field(default_factory=list)
+    browser_path: str = ""
+    browser_auto_install: bool = False
+    impersonate: str = "auto"  # auto | a curl_cffi target such as chrome136
     user_agent: str = ""
     respect_meta_robots: bool = True
 
@@ -176,6 +181,20 @@ class Settings:
             browser_profile=os.environ.get("WEBSCRAPER_BROWSER_PROFILE", "default").strip() or "default",
             browser_load_assets=_env_bool("WEBSCRAPER_BROWSER_ASSETS", False),
             browser_wait_ms=_env_int("WEBSCRAPER_BROWSER_WAIT_MS", 600, 0, 15000),
+            browser_engine=str(
+                _ctx_value(ctx, "browser_engine", "") or os.environ.get("WEBSCRAPER_BROWSER_ENGINE", "auto")
+            ).strip().lower()
+            or "auto",
+            browser_engine_order=_as_list(_ctx_value(ctx, "browser_engine_order", None))
+            or _env_list("WEBSCRAPER_BROWSER_ORDER"),
+            browser_path=os.environ.get("WEBSCRAPER_BROWSER_PATH", "").strip(),
+            browser_auto_install=_env_bool(
+                "WEBSCRAPER_BROWSER_AUTO_INSTALL", _as_bool(_ctx_value(ctx, "browser_auto_install", False), False)
+            ),
+            impersonate=str(
+                _ctx_value(ctx, "impersonate", "") or os.environ.get("WEBSCRAPER_IMPERSONATE", "auto")
+            ).strip()
+            or "auto",
             user_agent=os.environ.get("WEBSCRAPER_USER_AGENT", "").strip(),
             respect_meta_robots=_env_bool("WEBSCRAPER_RESPECT_META_ROBOTS", True),
         )

@@ -38,7 +38,28 @@ _BROWSER = {
     "type": "string",
     "enum": ["auto", "http", "browser"],
     "default": "auto",
-    "description": "auto tries HTTP then Chrome; http forces HTTP; browser forces Patchright/Chrome.",
+    "description": "auto tries HTTP first, then the best installed browser; http forces HTTP; browser forces a rendered page.",
+}
+
+_ENGINE = {
+    "type": "string",
+    "enum": [
+        "auto",
+        "chrome",
+        "edge",
+        "brave",
+        "firefox",
+        "chromium",
+        "vivaldi",
+        "opera",
+        "arc",
+        "yandex",
+        "thorium",
+        "helium",
+        "bundled",
+    ],
+    "default": "auto",
+    "description": "Preferred browser for rendered fetches. auto uses Chrome, Edge, Brave, Firefox, then other Chromium builds.",
 }
 
 SCRAPE_PAGE = {
@@ -55,6 +76,7 @@ SCRAPE_PAGE = {
         "properties": {
             "url": {"type": "string", "description": "Absolute http:// or https:// URL"},
             "browser": _BROWSER,
+            "engine": _ENGINE,
             "max_links": {"type": "integer", "minimum": 0, "maximum": 100, "default": 40},
             "include_text": {"type": "boolean", "default": True},
             "allow_private": _ALLOW_PRIVATE,
@@ -89,6 +111,7 @@ SCRAPE_EXTRACT = {
                 "default": ["csv", "json", "jsonl"],
             },
             "browser": _BROWSER,
+            "engine": _ENGINE,
             "limit": {
                 "type": "integer",
                 "minimum": 1,
@@ -132,6 +155,7 @@ SCRAPE_SMART = {
                 "default": ["csv", "json", "jsonl"],
             },
             "browser": _BROWSER,
+            "engine": _ENGINE,
             "limit": {"type": "integer", "minimum": 1, "maximum": 100, "default": 25},
             "allow_private": _ALLOW_PRIVATE,
             "respect_robots": {"type": "boolean", "default": True},
@@ -164,6 +188,7 @@ SCRAPE_JOB_START = {
                 "default": ["csv", "json", "jsonl"],
             },
             "browser": _BROWSER,
+            "engine": _ENGINE,
             "allow_private": _ALLOW_PRIVATE,
             "respect_robots": {"type": "boolean", "default": True},
         },

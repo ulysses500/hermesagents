@@ -3,13 +3,30 @@
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
+from typing import Any
 
 from . import schemas, tools
 
 logger = logging.getLogger(__name__)
 
 TOOLSET = "webscraper"
+
+# Frozen into every new session prompt. Plugin tools are always deferred behind
+# tool_search (Hermes keeps non-core toolsets in the on-demand catalog), so the
+# model needs a routing line or it reaches for terminal/requests instead.
+ROUTING_SECTION_ID = "webscraper.routing"
+ROUTING_TEXT = (
+    "Web scraping: when the user asks to scrape, crawl, or extract data from a URL, "
+    "site, or page (for example \"scrape this website\" or \"get the products from this link\"), "
+    "use the webscraper tools instead of terminal, curl, or Python requests. "
+    "They are deferred: call the tool_search tool directly (never route tool_search "
+    "through tool_call) with query \"scrape\", then call scrape_smart "
+    "(plain-English instruction) or scrape_extract (explicit CSS selectors) directly. "
+    "Use scrape_page to inspect an unknown page, and scrape_job_start for long runs. "
+    "The slash form is /scrape <url> | <instruction>."
+)
 
 _TOOLS = (
     ("scrape_page", schemas.SCRAPE_PAGE, tools.scrape_page),
@@ -19,6 +36,77 @@ _TOOLS = (
     ("scrape_job_status", schemas.SCRAPE_JOB_STATUS, tools.scrape_job_status),
     ("scrape_job_cancel", schemas.SCRAPE_JOB_CANCEL, tools.scrape_job_cancel),
 )
+
+_DEFAULT_SKILL_DESCRIPTION = (
+    "Scrape a website or URL into structured records inside Hermes: "
+    "\"scrape this website\", \"scrape this URL\", \"extract data from this page\", "
+    "product and listing extraction, pagination, and CSV/JSON export."
+)
+
+
+def read_skill_frontmatter(path: Path) -> dict[str, Any]:
+    """Minimal YAML frontmatter reader for SKILL.md (top-level scalars only)."""
+    try:
+        text = path.read_text("utf-8")
+    except Exception:
+        return {}
+    match = re.match(r"^---\s*\n(.*?)\n---\s*(?:\n|$)", text, re.DOTALL)
+    if not match:
+        return {}
+    data: dict[str, Any] = {}
+    current: str | None = None
+    for raw in match.group(1).splitlines():
+        if not raw.strip() or raw.lstrip().startswith("#"):
+            continue
+        if raw.startswith((" ", "\t")) and current:
+            data[current] = f"{data[current]} {raw.strip()}".strip()
+            continue
+        key, _, value = raw.partition(":")
+        key = key.strip()
+        value = value.strip().strip('"\'')
+        if key and not value:
+            current = None
+            continue
+        if key:
+            data[key] = value
+            current = key
+    return data
+
+
+def _register_skills(ctx: Any, skills_dir: Path) -> None:
+    register_skill = getattr(ctx, "register_skill", None)
+    if not callable(register_skill) or not skills_dir.exists():
+        return
+    for child in sorted(skills_dir.iterdir()):
+        skill_md = child / "SKILL.md"
+        if not (child.is_dir() and skill_md.exists()):
+            continue
+        meta = read_skill_frontmatter(skill_md)
+        description = str(meta.get("description") or _DEFAULT_SKILL_DESCRIPTION).strip()
+        try:
+            register_skill(
+                child.name,
+                skill_md,
+                description=description,
+                frontmatter=meta or None,
+            )
+        except TypeError:
+            try:  # Older plugin API without the keyword arguments.
+                register_skill(child.name, skill_md)
+            except Exception as exc:
+                logger.warning("webscraper: could not register skill %s: %s", child.name, exc)
+        except Exception as exc:
+            logger.warning("webscraper: could not register skill %s: %s", child.name, exc)
+
+
+def _register_routing(ctx: Any) -> None:
+    register = getattr(ctx, "register_system_prompt_section", None)
+    if not callable(register):
+        return
+    try:
+        register(ROUTING_SECTION_ID, ROUTING_TEXT, position="after_memory")
+    except Exception as exc:
+        logger.warning("webscraper: could not register routing prompt section: %s", exc)
 
 
 def register(ctx) -> None:
@@ -35,18 +123,10 @@ def register(ctx) -> None:
         args_hint="<url> [| instruction]",
     )
 
-    skills_dir = Path(__file__).parent / "skills"
-    register_skill = getattr(ctx, "register_skill", None)
-    if callable(register_skill) and skills_dir.exists():
-        for child in sorted(skills_dir.iterdir()):
-            skill_md = child / "SKILL.md"
-            if child.is_dir() and skill_md.exists():
-                try:
-                    register_skill(child.name, skill_md)
-                except Exception as exc:
-                    logger.warning("webscraper: could not register skill %s: %s", child.name, exc)
+    _register_routing(ctx)
+    _register_skills(ctx, Path(__file__).parent / "skills")
 
-    logger.info("webscraper: registered %d tools and /scrape", len(_TOOLS))
+    logger.info("webscraper: registered %d tools, /scrape, and routing guidance", len(_TOOLS))
 
 
-__all__ = ["register"]
+__all__ = ["register", "read_skill_frontmatter"]

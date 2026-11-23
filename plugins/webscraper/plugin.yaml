@@ -1,7 +1,7 @@
 name: webscraper
 label: Web Scraper
 kind: standalone
-version: 1.0.0
+version: 1.2.1
 manifest_version: 2
 api_version: 1
 author: Haryshwa007
@@ -9,7 +9,8 @@ license: MIT
 homepage: https://github.com/Haryshwa007/webraper
 description: >
   Hermes-native web scraping with a fast TLS-impersonating HTTP tier and a
-  Patchright/Chrome fallback for JavaScript-heavy pages. Provides page preview
+  rendered fallback that uses the best installed browser: Chrome, Edge, Brave,
+  or Firefox, with other Chromium builds and a bundled Chromium as backups. Provides page preview
   and repeated-list detection, deterministic CSS extraction with pagination,
   LLM-assisted schema inference from plain English, background jobs, and
   CSV/JSON/JSONL exports. All URLs pass an SSRF guard (public hosts only by
@@ -31,6 +32,7 @@ python_dependencies:
   - "cssselect>=1.2,<2"
   - "curl_cffi>=0.7,<0.14"
   - "patchright>=1.40,<1.60"
+  - "playwright>=1.40,<2"
 config_schema:
   respect_robots:
     type: bool
@@ -63,6 +65,32 @@ config_schema:
     default: true
     label: Headless browser
     description: Run the fallback browser headless. Headed is slightly harder to fingerprint.
+  browser_engine:
+    type: str
+    default: auto
+    choices: [auto, chrome, edge, brave, firefox, chromium, vivaldi, opera, arc, yandex, thorium, helium, bundled]
+    label: Preferred browser
+    description: "auto = Chrome, then Edge, Brave, Firefox, other Chromium builds, then bundled Chromium."
+  browser_engine_order:
+    type: list
+    default: []
+    label: Browser preference order
+    description: Optional explicit order, e.g. brave, chrome, edge, firefox. Empty uses the default order.
+  browser_path:
+    type: str
+    default: ""
+    label: Browser executable
+    description: Absolute path to a specific browser binary. Overrides auto-detection.
+  browser_auto_install:
+    type: bool
+    default: false
+    label: Auto-install Playwright Firefox
+    description: Download Playwright's Firefox build on first use when Firefox is selected and missing.
+  impersonate:
+    type: str
+    default: auto
+    label: TLS impersonation target
+    description: "auto = match the selected browser (e.g. chrome136, edge101, firefox135)."
   allowed_domains:
     type: list
     default: []

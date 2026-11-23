@@ -1,7 +1,7 @@
 ---
 name: webscraper
-description: Scrape web pages into structured records inside Hermes. Use when the user asks to extract data from a site, monitor a page, turn a listing into CSV/JSON, or scrape many pages with pagination.
-version: 1.0.0
+description: Scrape a website or URL into structured records inside Hermes — "scrape this website", "scrape this URL", "extract data from this page", product and listing extraction, pagination, and CSV/JSON export.
+version: 1.2.1
 metadata:
   hermes:
     tags: [scraping, web, extraction, csv, json, browser]
@@ -10,9 +10,24 @@ metadata:
 
 # Web scraper
 
-Use the `webscraper` tools instead of writing ad-hoc requests or launching a
-browser yourself. The tools share an SSRF guard, robots.txt checks, per-domain
-rate limits, response caps, and an audit log.
+## Routing
+
+When the user says something like "scrape this website", "scrape this URL", or
+"get the data from this page", use these tools — never `terminal`, `curl`, or
+ad-hoc `requests` code.
+
+The tools are deferred behind `tool_search`, so:
+
+1. Call the `tool_search` tool directly (do not route it through `tool_call`) with
+   query `scrape`.
+2. Call `scrape_smart` with the URL and a short instruction, or `scrape_extract`
+   when you already have CSS selectors. Use `scrape_page` first for an unknown
+   page and `scrape_job_start` for long runs.
+3. Report the records and the artifact paths.
+
+The tools share an SSRF guard, robots.txt checks, per-domain rate limits,
+response caps, and an audit log. Rendered fetches use the best installed
+browser (Chrome, Edge, Brave, Firefox).
 
 ## Choose the tool
 
@@ -83,8 +98,11 @@ record cap, and paces requests. Use `scrape_job_start` for more than a few pages
   `scrape_extract` with explicit selectors there.
 - Outputs go under the webscraper data directory (`runs/<id>/`). Read the
   artifact paths from the tool result instead of guessing.
-- Stealth is best-effort: a real Chrome user agent, TLS fingerprint, persistent
-  profile, and humanized pacing. No scraper is truly undetectable.
+- Stealth is best-effort: a real installed browser user agent, TLS fingerprint,
+  persistent per-engine profile, and humanized pacing. No scraper is truly
+  undetectable.
+- Rendered fetches use the best installed browser (Chrome, Edge, Brave, then
+  Firefox). Pass `engine` to choose one explicitly.
 
 ## Background jobs
 

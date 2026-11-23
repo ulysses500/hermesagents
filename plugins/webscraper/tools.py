@@ -50,6 +50,7 @@ def scrape_page(args: dict, **kwargs: Any) -> str:
             "url": url,
             "mode": "preview",
             "browser": args.get("browser") or "auto",
+            "engine": args.get("engine") or "auto",
             "formats": [],
             "options": {
                 "allow_private": bool(args.get("allow_private", False)),
@@ -166,6 +167,7 @@ def _request_from_args(args: dict[str, Any], *, mode: str) -> dict[str, Any]:
         "pagination": pagination,
         "formats": args.get("formats") or ["csv", "json", "jsonl"],
         "browser": args.get("browser") or "auto",
+        "engine": args.get("engine") or "auto",
         "options": options,
     }
 

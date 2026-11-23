@@ -92,11 +92,14 @@ RUN /opt/hermes/.venv/bin/python -m ensurepip --upgrade \
 
 # Web scraper plugin dependencies (plugins/webscraper/plugin.yaml). Installed
 # here rather than left to plugin-install consent so the plugin works on first
-# boot. curl_cffi is the HTTP tier; patchright is the optional Chrome fallback.
+# boot. curl_cffi is the HTTP tier; patchright is the rendered fallback and
+# reuses the Chromium Hermes ships for its own browser tool; playwright is
+# declared by the manifest and only needed for the optional Firefox build.
 RUN /opt/hermes/.venv/bin/python -m pip install --no-cache-dir --disable-pip-version-check \
       "lxml>=5.0,<7" "cssselect>=1.2,<2" "curl_cffi>=0.7,<0.14" "patchright>=1.40,<1.60" \
+      "playwright>=1.40,<2" \
  && /opt/hermes/.venv/bin/python -c \
-      "import lxml, cssselect, curl_cffi, patchright; print('scraper deps ok')"
+      "import lxml, cssselect, curl_cffi, patchright, playwright; print('scraper deps ok')"
 
 # Sanitized office-agent profile. It is copied to /opt/seed at build time and
 # materialised into the /opt/data volume on first boot (see seed-and-run.sh),
