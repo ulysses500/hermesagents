@@ -122,6 +122,39 @@ if [ "$NO_BUILD" -eq 0 ]; then
     i=$((i + 1))
     sleep 3
   done
+
+  # `hermes --version` answers before s6 finishes starting the gateway and
+  # dashboard. A stalled s6-rc transition (seen when SearXNG is slow to exit)
+  # leaves both down, so wait for the services and recover once with a restart.
+  services_ready() {
+    docker exec "$CONTAINER" sh -c '
+      for svc in main-hermes dashboard; do
+        SVSTAT="/package/admin/s6/command/s6-svstat"
+        [ -x "$SVSTAT" ] || SVSTAT="s6-svstat"
+        "$SVSTAT" "/run/service/$svc" 2>/dev/null | grep -q "^up " || exit 1
+      done
+    ' >/dev/null 2>&1
+  }
+  i=0
+  until services_ready; do
+    i=$((i + 1))
+    if [ $i -ge 40 ]; then
+      echo "[update] services did not come up; restarting the container once" >&2
+      docker restart "$CONTAINER" >/dev/null 2>&1 || true
+      i=0
+      while [ $i -lt 20 ] && ! services_ready; do
+        i=$((i + 1))
+        sleep 3
+      done
+      break
+    fi
+    sleep 3
+  done
+  if services_ready; then
+    echo "[update] gateway and dashboard are up"
+  else
+    echo "[update] warning: gateway or dashboard is not up; check 'docker logs $CONTAINER'" >&2
+  fi
 fi
 
 new_version=$(docker exec "$CONTAINER" hermes --version 2>/dev/null | head -1 || true)
