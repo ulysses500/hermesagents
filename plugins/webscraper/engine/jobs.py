@@ -10,7 +10,7 @@ import traceback
 from pathlib import Path
 from typing import Any, Callable
 
-from .config import Settings, runs_dir, safe_component
+from .config import Settings, runs_dir, safe_child, safe_component
 from .export import write_json
 from .scrape import scrape
 from .security import ScrapeError, audit, clip, redact
@@ -35,7 +35,7 @@ class Job:
         self.result: dict[str, Any] | None = None
         self.error: dict[str, Any] | None = None
         self.thread = threading.Thread(target=self._run, name=f"webscraper-{job_id}", daemon=True)
-        self.run_dir = runs_dir() / job_id
+        self.run_dir = safe_child(runs_dir(), job_id)
 
     def _record_event(self, event: dict[str, Any]) -> None:
         self.events.append(event)

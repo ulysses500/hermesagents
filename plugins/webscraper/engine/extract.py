@@ -18,6 +18,17 @@ _URL_ATTRS = {"href", "src", "action", "poster", "data-src", "data-url", "data-h
 _DROP_TAGS = ("script", "style", "noscript", "template", "svg", "canvas", "form", "iframe", "object", "embed")
 _SKIP_ANCESTORS = {"nav", "header", "footer", "aside", "script", "style", "noscript", "template"}
 
+# Raw-HTML fields are sanitized before they reach the model or an export.
+_BLOCK_TAGS = {
+    "script", "style", "noscript", "template", "svg", "canvas", "form", "iframe",
+    "object", "embed", "link", "meta", "base", "frame", "frameset", "applet",
+}
+_DROP_ATTRS = {
+    "style", "srcdoc", "srcset", "formaction", "action", "ping", "background",
+    "dynsrc", "lowsrc",
+}
+_URL_ATTRIBUTES = {"href", "src", "poster", "data-src", "data-url", "data-href"}
+
 
 def parse_html(text: str) -> html.HtmlElement:
     if not text or not str(text).strip():
@@ -72,10 +83,12 @@ def element_text(el: Any) -> str:
 
 def inner_html(el: Any) -> str:
     try:
-        return "".join(
-            html.tostring(child, encoding="unicode", method="html") if not isinstance(child, str) else child
-            for child in el
-        ).strip()
+        parts = [el.text or ""]
+        for child in el:
+            parts.append(
+                html.tostring(child, encoding="unicode", method="html") if not isinstance(child, str) else child
+            )
+        return "".join(parts).strip()
     except Exception:
         return ""
 
@@ -87,13 +100,67 @@ def outer_html(el: Any) -> str:
         return ""
 
 
+def _safe_url(value: str) -> bool:
+    compact = re.sub(r"[\x00-\x20]+", "", value or "").lower()
+    if not compact:
+        return True
+    if compact.startswith(("javascript:", "vbscript:")):
+        return False
+    if compact.startswith("data:"):
+        return bool(re.match(r"data:image/(?:png|gif|jpe?g|webp|avif|bmp)[;,]", compact))
+    return True
+
+
+def sanitize_html(fragment: str) -> str:
+    """Strip executable markup and unsafe attributes from an HTML fragment.
+
+    Removes script-bearing and embedding tags, ``on*`` handlers, inline styles,
+    and ``javascript:``/``vbscript:``/non-image ``data:`` URLs. Used for
+    ``attr: html|innerhtml|outerhtml`` unless the field sets ``raw: true``.
+    """
+    text = fragment or ""
+    if not text.strip():
+        return ""
+    try:
+        root = html.fragment_fromstring(text, create_parent="div")
+    except (etree.ParserError, ValueError):
+        return ""
+    for element in list(root.iterdescendants()):
+        if element.getparent() is None:
+            continue  # a parent was already dropped
+        tag = element.tag
+        if not isinstance(tag, str):
+            element.drop_tree()
+            continue
+        if tag.lower() in _BLOCK_TAGS:
+            element.drop_tree()
+            continue
+        for attribute in list(element.attrib):
+            key = attribute.lower()
+            if key.startswith("on") or key in _DROP_ATTRS:
+                del element.attrib[attribute]
+            elif key in _URL_ATTRIBUTES and not _safe_url(element.attrib[attribute]):
+                del element.attrib[attribute]
+    body = (root.text or "") + "".join(
+        html.tostring(child, encoding="unicode", method="html") if not isinstance(child, str) else child
+        for child in root
+    )
+    return body.strip()
+
+
 def resolve_value(value: str, base_url: str, attr: str = "") -> str:
     value = (value or "").strip()
     if not value:
         return ""
     if attr == "srcset" or "," in value and re.search(r"\s+\d+[wx]", value):
         value = value.split(",", 1)[0].strip().split(" ")[0]
-    if value.startswith(("mailto:", "tel:", "javascript:", "data:")):
+    lowered = value.lower()
+    if lowered.startswith(("javascript:", "vbscript:")):
+        return ""
+    if lowered.startswith("data:"):
+        # Inline images are data; inline documents and scripts are not.
+        return value if re.match(r"data:image/(?:png|gif|jpe?g|webp|avif|bmp)[;,]", lowered) else ""
+    if lowered.startswith(("mailto:", "tel:")):
         return value
     if value.startswith("//"):
         return urlparse(base_url).scheme + ":" + value
@@ -114,7 +181,8 @@ def field_value(el: Any, spec: dict[str, Any], base_url: str) -> Any:
         if key in _TEXT_ATTRS:
             return element_text(node)
         if key in _HTML_ATTRS:
-            return outer_html(node) if key.startswith("outer") else inner_html(node)
+            value = outer_html(node) if key.startswith("outer") else inner_html(node)
+            return value if spec.get("raw") else sanitize_html(value)
         if key in ("value", "content"):
             if key == "content":
                 raw = node.get("content") or node.get("value") or ""
@@ -173,6 +241,7 @@ def _field_specs(fields: Iterable[Any]) -> list[dict[str, Any]]:
                 "selector": selector,
                 "attr": str(spec.get("attr") or "text").strip() or "text",
                 "all": bool(spec.get("all", False)),
+                "raw": bool(spec.get("raw", False)),
             }
         )
     return specs

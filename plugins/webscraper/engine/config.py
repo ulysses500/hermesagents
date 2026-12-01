@@ -14,6 +14,15 @@ DEFAULT_DATA_DIR = Path.home() / ".hermes" / "state" / PLUGIN_ID
 _SAFE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$")
 
 
+def _private_dir(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    try:  # Browser profiles and run data are per-user.
+        os.chmod(path, 0o700)
+    except OSError:
+        pass
+    return path
+
+
 def _data_dir() -> Path:
     override = os.environ.get("WEBSCRAPER_DATA_DIR", "").strip()
     if override:
@@ -27,8 +36,7 @@ def _data_dir() -> Path:
         except Exception:
             hermes_home = os.environ.get("HERMES_HOME", "").strip()
             root = (Path(hermes_home) if hermes_home else Path.home() / ".hermes") / "state" / PLUGIN_ID
-    root.mkdir(parents=True, exist_ok=True)
-    return root
+    return _private_dir(root)
 
 
 def data_dir() -> Path:
@@ -36,15 +44,11 @@ def data_dir() -> Path:
 
 
 def runs_dir() -> Path:
-    path = data_dir() / "runs"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return _private_dir(data_dir() / "runs")
 
 
 def profiles_dir() -> Path:
-    path = data_dir() / "profiles"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return _private_dir(data_dir() / "profiles")
 
 
 def audit_path() -> Path:
@@ -54,6 +58,24 @@ def audit_path() -> Path:
 def safe_component(value: str, fallback: str = "run") -> str:
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "-", (value or "").strip()).strip(".-")
     return (cleaned or fallback)[:80]
+
+
+def safe_child(root: Path, name: str, fallback: str = "run") -> Path:
+    """A direct child of ``root`` that cannot escape it.
+
+    The name is reduced to a safe component, then the resolved path is checked
+    against the resolved root so a pre-existing symlink cannot redirect a write.
+    """
+    root.mkdir(parents=True, exist_ok=True)
+    candidate = root / safe_component(name, fallback)
+    try:
+        resolved = candidate.resolve()
+        anchor = root.resolve()
+    except OSError:
+        return candidate
+    if resolved != anchor and anchor not in resolved.parents:
+        raise ValueError(f"Refusing to write outside the plugin data directory: {name!r}")
+    return candidate
 
 
 def _env_bool(name: str, default: bool) -> bool:

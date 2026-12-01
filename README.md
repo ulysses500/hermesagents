@@ -593,6 +593,11 @@ More in [SETUP.md](SETUP.md).
   policy.
 - Approvals are `smart`: edits, deletions, sends, and calendar changes require
   confirmation in the conversation.
+- Scraped pages are treated as untrusted data: the WebScraper plugin fences page
+  text, reports instruction-shaped content, and sanitises raw HTML. This is a
+  mitigation, not a sandbox — a hostile page can still try to influence the
+  model. Prefer `browser_mode: http` and an `allowed_domains` list for sites you
+  do not trust.
 
 ## Multi-arch and registry (optional)
 

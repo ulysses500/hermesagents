@@ -13,6 +13,11 @@ _FIELD_SCHEMA = {
             "default": "text",
         },
         "all": {"type": "boolean", "description": "Collect every match as an array", "default": False},
+        "raw": {
+            "type": "boolean",
+            "description": "Keep the original HTML unsanitized (dangerous; only for trusted pages)",
+            "default": False,
+        },
     },
     "required": ["name", "selector"],
 }

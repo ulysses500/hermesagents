@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any, Callable
 from urllib.parse import urlparse, urlunparse
 
-from .config import Settings, runs_dir, safe_component
+from .config import Settings, runs_dir, safe_child, safe_component
 from .export import write_json, write_records
 from .extract import (
     detect_collections,
@@ -188,7 +188,7 @@ def scrape(
             pass
     export_formats = [f for f in (request.get("formats") or _FORMATS) if str(f).lower() in {"csv", "json", "jsonl", "md"}]
     run_id = safe_component(str(request.get("run_id") or _run_id()), "run")
-    run_dir = runs_dir() / run_id
+    run_dir = safe_child(runs_dir(), run_id)
     run_dir.mkdir(parents=True, exist_ok=True)
 
     _emit(on_event, {"type": "status", "message": "Checking the target and robots.txt…", "url": redact_url(url)})

@@ -1,3 +1,4 @@
+import platform
 import unittest
 
 from _server import FixtureServer
@@ -72,7 +73,8 @@ class FetchTests(unittest.TestCase):
         headers = browser_headers(config, "https://example.com/")
         self.assertIn("Chrome/", headers["User-Agent"])
         self.assertEqual(headers["sec-ch-ua-mobile"], "?0")
-        self.assertEqual(headers["sec-ch-ua-platform"], '"macOS"')
+        expected = {"Darwin": '"macOS"', "Windows": '"Windows"'}.get(platform.system(), '"Linux"')
+        self.assertEqual(headers["sec-ch-ua-platform"], expected)
         self.assertNotIn("HeadlessChrome", headers["User-Agent"])
 
 

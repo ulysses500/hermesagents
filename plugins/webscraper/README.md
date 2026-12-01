@@ -181,9 +181,24 @@ Keep proxies and cookies in the Hermes secret scope or environment, never in `pl
 - **Caps**: 8 MB response, 25 s timeout, 50 pages, 2,000 records, 5 redirects, 3 concurrent jobs.
 - **Rate limits**: thread-safe token bucket per domain plus global concurrency.
 - **Robots.txt** on by default, cached for one hour.
-- **Redaction**: authorization headers, cookies, API keys, bearer tokens, and URL credentials are stripped from logs and output.
+- **Redaction**: authorization headers, cookies, API keys, bearer tokens, URL credentials, and the values of `*_KEY`/`*_TOKEN`/`*_SECRET`/`*_PASSWORD` environment variables are stripped from logs, errors, and output.
+- **Downloads refused**: responses carrying `Content-Disposition: attachment` or a non-text MIME type are rejected before decoding; nothing binary is saved or run.
 - **Audit log**: URL, mode, status, engine, bytes, timing, and run id — never page content.
-- **Output sandbox**: writes are confined to the run directory.
+- **Output sandbox**: writes are confined to the run directory; symlinked or escaping paths are refused and data directories are created `0700`.
+- **No shell**: the plugin never runs a shell. The only subprocess calls are `<browser> --version` and the opt-in Playwright Firefox install, always with an argument list.
+- **Browser path check**: a configured `WEBSCRAPER_BROWSER_PATH` is accepted only if the file is executable and its name matches a known browser.
+
+### Untrusted content
+
+Scraped pages are third-party data:
+
+- Every result carries `trust: {level: "untrusted", source: "web", url}`.
+- Free page text is fenced with `<<<BEGIN/END UNTRUSTED WEB CONTENT>>>`.
+- Instruction-shaped text (`ignore previous instructions`, credential requests, shell coercion, callbacks) is reported in `trust.injectionWarnings`; content is flagged, never censored.
+- A system-prompt section tells the agent to treat scraped output as data and to report embedded commands rather than act on them.
+- Raw HTML fields (`attr: html|innerhtml|outerhtml`) are sanitized: `script`, `iframe`, `object`, `embed`, `form`, `base`, `meta`, `link`, `on*` handlers, inline `style`, and `javascript:`/`vbscript:`/non-image `data:` URLs are removed. Set `raw: true` on a field to keep the original markup.
+
+Screening is heuristic. It reduces the chance a hostile page is obeyed; it does not make hostile content safe. Approvals and the operator's own instructions remain the enforcement point.
 
 `allow_private` is for local development and tests only.
 
@@ -221,7 +236,7 @@ Not included: CAPTCHA solving, proxy rotation, login automation, per-request fin
 python -m unittest discover -s tests
 ```
 
-57 tests cover SSRF, redirects, content-type and size caps, robots, redaction, rate limits, CSS extraction, list detection, pagination, record caps, LLM schema inference and fallback, exports, tools, background jobs, browser discovery, fingerprint/UA consistency, profile isolation, and automatic tool routing.
+79 tests cover SSRF, redirects, content-type and size caps, robots, redaction and secret scrubbing, prompt-injection detection, HTML sanitization, path containment, shell-use guards, rate limits, CSS extraction, list detection, pagination, record caps, LLM schema inference and fallback, exports, tools, background jobs, browser discovery, fingerprint/UA consistency, profile isolation, and automatic tool routing.
 
 ```text
 plugin.yaml              # manifest, deps, config schema

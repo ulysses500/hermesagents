@@ -340,12 +340,22 @@ def _bundled_chromium_version() -> str:
     return "136"
 
 
+_BROWSER_BASENAME = re.compile(
+    r"(?i)^(?:chrome|chromium|google[ -]chrome|chromium-browser|msedge|microsoft[ -]edge|"
+    r"brave|brave[ -]browser|firefox|vivaldi|opera|arc|yandex|thorium|helium)(?:\.exe|\.app)?$"
+)
+
+
 def _custom_browser(settings: Settings) -> Browser | None:
     raw = (settings.browser_path or "").strip()
     if not raw:
         return None
     path = Path(raw).expanduser()
     if not path.is_file() or not os.access(path, os.X_OK):
+        return None
+    # A configured path may only point at a browser. Refusing other executables
+    # keeps the setting from becoming a generic "run this binary" switch.
+    if not _BROWSER_BASENAME.match(path.name):
         return None
     engine = (settings.browser_engine or "").strip().lower()
     if engine in {"", "auto", "custom"}:

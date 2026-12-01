@@ -244,6 +244,13 @@ def fetch_http(
             continue
 
         content_type = _header(response_headers, "content-type")
+        disposition = _header(response_headers, "content-disposition").lower()
+        if "attachment" in disposition:
+            raise ScrapeError(
+                "The server offered this URL as a file download, not a page. Downloads are refused.",
+                "unsupported_content_type",
+                415,
+            )
         base_type = content_type.split(";", 1)[0].strip().lower()
         if base_type and not any(base_type == allowed or base_type.startswith(allowed + "+") for allowed in _HTTP_ALLOWED_TYPES):
             raise ScrapeError(

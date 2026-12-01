@@ -85,17 +85,28 @@ class DiscoveryTests(unittest.TestCase):
         self.assertTrue(all(item.engine == "helium" for item in found))
 
     def test_custom_path_is_used_when_present(self):
-        with tempfile.NamedTemporaryFile("w", delete=False) as handle:
-            handle.write("#!/bin/sh\necho 'Google Chrome 136.0.7103.93'\n")
-            path = handle.name
-        os.chmod(path, 0o755)
-        try:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "chrome")
+            with open(path, "w") as handle:
+                handle.write("#!/bin/sh\necho 'Google Chrome 136.0.7103.93'\n")
+            os.chmod(path, 0o755)
+            try:
+                config = settings(browser_path=path, browser_engine="auto")
+                found = browsers.candidates(config, refresh=True)
+                self.assertEqual(found[0].path, path)
+                self.assertEqual(found[0].engine, "chrome")
+            finally:
+                os.unlink(path)
+
+    def test_custom_path_must_look_like_a_browser(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "definitely-not-a-browser")
+            with open(path, "w") as handle:
+                handle.write("#!/bin/sh\necho 'Google Chrome 136.0.7103.93'\n")
+            os.chmod(path, 0o755)
             config = settings(browser_path=path, browser_engine="auto")
             found = browsers.candidates(config, refresh=True)
-            self.assertEqual(found[0].path, path)
-            self.assertEqual(found[0].engine, "chrome")
-        finally:
-            os.unlink(path)
+            self.assertNotIn(path, [item.path for item in found])
 
     def test_profile_directories_are_per_engine(self):
         chrome = browsers.Browser(engine="chrome", family="chromium", name="Chrome", path="/x", version="136.0.1", major="136")

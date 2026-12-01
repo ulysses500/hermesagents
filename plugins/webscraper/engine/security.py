@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ipaddress
 import json
+import os
 import re
 import socket
 import threading
@@ -67,6 +68,28 @@ _HEADER_SECRET_RE = re.compile(
     r"(?im)^([ \t]*(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key)[ \t]*[:=][ \t]*).*$"
 )
 
+# Names whose values are secrets, so a key pasted into a page cannot be echoed
+# back through a result, error, or export.
+_SECRET_ENV_NAME = re.compile(
+    r"(?i)(?:^|_)(?:API_?KEY|TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIALS?|"
+    r"PRIVATE_KEY|ACCESS_KEY|CLIENT_SECRET)(?:$|_)"
+)
+_SECRET_VALUES: list[str] | None = None
+
+
+def _secret_values() -> list[str]:
+    """Environment values that look like credentials, longest first."""
+    global _SECRET_VALUES
+    if _SECRET_VALUES is None:
+        found = set()
+        for name, value in os.environ.items():
+            if len(value or "") < 8:
+                continue
+            if _SECRET_ENV_NAME.search(name):
+                found.add(value)
+        _SECRET_VALUES = sorted(found, key=len, reverse=True)
+    return _SECRET_VALUES
+
 
 def redact(text: Any) -> str:
     """Remove obvious credentials from logs and tool output."""
@@ -76,6 +99,9 @@ def redact(text: Any) -> str:
     value = _HEADER_SECRET_RE.sub(lambda m: m.group(1) + "[redacted]", value)
     for pattern in _SECRET_PATTERNS:
         value = pattern.sub(lambda m: (m.group(1) + "=[redacted]") if m.lastindex else "[redacted]", value)
+    for secret in _secret_values():
+        if secret in value:
+            value = value.replace(secret, "[redacted]")
     return value
 
 
