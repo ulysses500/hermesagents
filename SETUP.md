@@ -43,16 +43,28 @@ gh repo clone ulysses500/hermesagents
 
 ```sh
 cd hermesagents
+./config-service            # optional web UI: creates .env from .env.example
+# or, manually:
 cp .env.example .env        # required: .env is a bind mount, not tracked
 nano .env                   # model key, dashboard login, optional Telegram
 docker compose up -d --build
 docker compose logs -f
 ```
 
+The config service opens <http://127.0.0.1:9120> with a responsive UI for
+editing the shared `.env`, creating multiple named agents from profile
+templates (Assistant, Finance, Lawyer, Marketing, Developer, Industry,
+Research, Creative) with their own skills and Telegram bots, and adjusting each
+agent's `config.yaml`. The built-in Admin profile always exists and has no
+Telegram bot account. It creates `.env` from `.env.example` on startup when
+missing. Stop it with `Ctrl-C` once you have saved your values, then run the
+compose commands above. See [README.md](README.md#config-service) for details
+and the HTTP API.
+
 `.env` is local to this machine and gitignored. On every start the container
 merges its values into `/opt/data/.env`, so what you write here wins. A file
 that is missing entirely stops compose with an error instead of silently
-starting without it.
+starting without it (the config service creates it automatically).
 
 Look for these lines:
 
@@ -275,7 +287,8 @@ It lives in `/opt/data/.env`. The sync backfills keys declared in
 add the line to `.env` yourself.
 
 **Compose error: bind source path does not exist**
-`.env` is bind-mounted and compose will not create it. `cp .env.example .env`.
+`.env` is bind-mounted and compose will not create it. Run `./config-service`
+(it creates `.env` from `.env.example` on startup) or `cp .env.example .env`.
 
 **`./run: bad interpreter` or CRLF errors**
 The checkout got Windows line endings. `.gitattributes` forces LF; re-clone

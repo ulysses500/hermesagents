@@ -1,0 +1,12 @@
+#!/bin/sh
+# Hermes config service — local web UI for .env, agent profiles, skills, and config.yaml.
+#
+#   ./config-service                 # http://127.0.0.1:9120
+#   ./config-service --port 9130
+#   ./config-service --host 0.0.0.0 --port 9120
+#
+# On startup it copies .env.example to .env when .env does not exist.
+set -eu
+
+cd "$(dirname "$0")"
+exec python3 configservice/server.py "$@"

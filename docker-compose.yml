@@ -32,7 +32,7 @@ services:
       # The local .env, bind-mounted so the envsync service can keep it and
       # /opt/data/.env identical in both directions. create_host_path: false
       # makes compose fail loudly (instead of creating a directory) when the
-      # file is missing: cp .env.example .env first.
+      # file is missing: run ./config-service (creates it) or cp .env.example .env.
       - type: bind
         source: ./.env
         target: /opt/host.env

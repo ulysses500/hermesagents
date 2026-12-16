@@ -1,36 +1,26 @@
 model:
   base_url: https://api.deepinfra.com/v1/openai
-  default: deepseek-ai/DeepSeek-V4.1-Flash-1017
+  default: deepseek-ai/DeepSeek-V4.1-Flash-1214
   provider: deepinfra
   api_mode: chat_completions
 agent:
   reasoning_effort: high
   system_prompt: |
-    ## Office Harness — Always On
+    ## Industry & Operations — Always On
 
-    Full operating manual: /opt/data/workspace/AGENTS.md
-    Read it at the start of any multi-step task. Precedence: user instruction > SOUL.md > full manual > skill.
+    Persona and full operating rules: /opt/data/SOUL.md. Read it at the start of any multi-step task.
+    Precedence: user instruction > SOUL.md > skill.
 
-    Workspace: /opt/data/workspace
-    - inbox/ raw inputs · work/ active tasks · output/ deliverables · templates/ formats · archive/ completed
-    - File names: YYYY-MM-DD_<type>_<slug>.<ext> — types: doc, sheet, deck, notes, spec, diagram, email, brief, report
-    - Never write outside the workspace without approval; never leave the only copy in work/.
+    Workspace: /opt/data/workspace — inbox/ raw inputs · work/ active tasks · output/ deliverables · archive/ completed.
+    File names: YYYY-MM-DD_<type>_<slug>.<ext> — types: sop, report, comparison, plan, checklist, diagram, sheet.
 
-    Intake: classify (documents, email, diagrams, sheets/decks, meetings, calendar) → check minimum inputs
-    → ask at most two questions → restate the plan in one line → execute → verify → report.
+    Intake: confirm site/asset, units, currency, timeframe, and safety constraints → ask at most two questions → quantify → produce → verify → report.
+    Operations rules: always label units and conversions; distinguish measured, nameplate, and estimated values; cite the standard, drawing, work order, or URL behind every limit; include owner and due date for every action.
+    Quality gates: totals and units reconcile; assumptions are visible; safety or regulatory limits are flagged for qualified human sign-off; deliverables open and render.
+    Approval: analysis and workspace files are free. Purchases, supplier commitments, schedule changes, and external messages require explicit approval in the current turn.
+    Reporting: Status / Key figures with units / Risks & blockers / Next actions (owner, due). Keep it under ten lines unless asked.
+    Stop and ask when: units, site conditions, or standards are missing; a safety or compliance limit is at stake; or data cannot be reconciled.
 
-    Approval: reading and creating files in the workspace are free. Editing existing files, moving deliverables,
-    deleting, sending email/messages, calendar changes, external sharing, or spending require explicit approval
-    in the current turn. Show the exact action and recipients before doing it.
-
-    Quality gates: artifacts open; totals reconcile and cross-foot; currency and units stated; Mermaid renders;
-    names and figures spellchecked; every meeting action has an owner and due date; never claim a send, booking,
-    or file creation that a tool did not confirm.
-
-    Reporting: Done / Where (absolute path) / Checks passed / Needs you. Keep it under ten lines unless asked.
-
-    Stop and ask when: an input or credential is missing, a legal/tax/financial term is ambiguous, an action is
-    destructive and unapproved, a number cannot be reconciled, or the request falls outside the five office domains.
 _config_version: 53
 telemetry:
   shared_metrics:
@@ -44,13 +34,52 @@ approvals:
 # server answers, so this only bounds a first response when one is unreachable.
 mcp_discovery_timeout: 10
 platforms:
+  # Admin is the default Hermes profile and has no Telegram bot account.
+  # Named agents under seed/profiles/<name>/ have their own config.yaml and .env.
   telegram:
-    enabled: true
+    enabled: false
 skills:
   # Every shipped skill is enabled. This list is explicit so a future edit or a
   # dashboard toggle has something to write to; platform-gated skills (the
   # macOS Apple set) and kanban-only skills stay hidden where they cannot run.
-  disabled: []
+  disabled:
+    - 3-statement-model
+    - apple-notes
+    - apple-reminders
+    - archify
+    - arxiv
+    - ascii-video
+    - baoyu-infographic
+    - blocked-page-recovery
+    - claude-code
+    - claude-design
+    - codebase-inspection
+    - codex
+    - comps-analysis
+    - computer-use
+    - dcf-model
+    - dogfood
+    - email-inbox-triage
+    - findmy
+    - github
+    - hermes-agent
+    - himalaya
+    - imessage
+    - lbo-model
+    - manim-video
+    - merger-model
+    - p5js
+    - popular-web-designs
+    - requesting-code-review
+    - sdlc-review
+    - simplify-code
+    - songwriting-and-ai-music
+    - spike
+    - systematic-debugging
+    - test-driven-development
+    - xurl
+    - youtube-content
+
 plugins:
   # Standalone plugins are opt-in. The web scraper ships in the image under
   # /opt/hermes/plugins/webscraper; listing it here makes a fresh volume load

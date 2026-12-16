@@ -25,6 +25,22 @@ fi
 mkdir -p "$DATA/workspace/inbox" "$DATA/workspace/work" \
          "$DATA/workspace/output" "$DATA/workspace/archive"
 
+# Named Hermes agents live under $HERMES_HOME/profiles/<name>/ (seed/profiles/).
+# Copy agent profiles that are new in this image without overwriting an existing
+# agent's live config, .env, SOUL.md, sessions or memory.
+if [ -d "$SEED/profiles" ]; then
+  mkdir -p "$DATA/profiles"
+  for profile_dir in "$SEED/profiles"/*; do
+    [ -d "$profile_dir" ] || continue
+    profile_name=$(basename "$profile_dir")
+    if [ ! -d "$DATA/profiles/$profile_name" ]; then
+      echo "[seed] adding agent profile: $profile_name"
+      cp -a "$profile_dir" "$DATA/profiles/$profile_name"
+      chmod 600 "$DATA/profiles/$profile_name/.env" 2>/dev/null || true
+    fi
+  done
+fi
+
 # Hermes treats standalone plugins as opt-in. A new volume gets the entry from
 # seed/config.yaml; an older volume only needs it once. Add it here so pulling
 # the repo is enough - no manual `hermes plugins enable` after an update.

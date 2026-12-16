@@ -16,6 +16,19 @@ This file is the operating guide: what to do, in order, and exactly where every
 setting and file ends up. For per-OS install detail (Windows paths, Docker
 Desktop setup, moving data between machines) see [SETUP.md](SETUP.md).
 
+For an interactive setup, run the bundled [config service](#config-service):
+
+```sh
+./config-service        # http://127.0.0.1:9120 — responsive local web UI
+```
+
+It creates `.env` from `.env.example` when missing, then lets you edit shared
+variables, create **multiple named agents** from profile templates (Assistant,
+Finance, Lawyer, Marketing, Developer, Industry, Research, Creative) with their
+own skills and Telegram bots, and adjust each agent's `config.yaml` — no
+hand-editing required. The built-in **Admin** profile always exists and has no
+Telegram bot account.
+
 ---
 
 ## What you need
@@ -40,14 +53,53 @@ SSH remote). See [SETUP.md § 2](SETUP.md).
 ```sh
 git clone https://github.com/ulysses500/hermesagents.git
 cd hermesagents
-cp .env.example .env
-nano .env           # DEEPINFRA_API_KEY, dashboard login, optional Telegram
 ```
 
 Everything below is run from this folder, on the host — never inside the
 container.
 
-### 2. Fill in `.env`
+### 2. Configure `.env` and the agent
+
+#### Option A — config service (recommended)
+
+```sh
+./config-service        # open http://127.0.0.1:9120
+```
+
+The service needs only Python 3.10+ (standard library, nothing to install). On
+startup it copies `.env.example` to `.env` if `.env` does not exist yet, then
+shows a responsive web UI on `127.0.0.1` for:
+
+- **Environment variables** — every shared key in `.env.example`, grouped by
+  section, with secret fields masked, optional commented keys activated only
+  when filled, and an "Add variable" form for custom keys. Provider keys sync
+  automatically to every named agent's `.env`. Telegram bots are configured per
+  agent instead. Comments, ordering, and untouched optional lines are preserved.
+- **Agent profiles** — the **Active agents** panel always shows **Admin**
+  (default Hermes profile, no Telegram bot account) plus every named agent you
+  create. Click a template (Assistant, Finance, Lawyer, Marketing, Developer,
+  Industry, Research, Creative), then **Apply to &lt;agent&gt;** to change the
+  selected agent's persona/`SOUL.md`, `agent.system_prompt`, and recommended
+  `skills.disabled`, or **Add new agent** to create another Hermes home under
+  `seed/profiles/<id>/` with its own Telegram bot token and allowed users.
+- **Agent config** — model provider/model/base URL/API mode, reasoning effort,
+  approvals mode, search backend, and display/telemetry toggles for the selected
+  agent, edited in place in its `config.yaml` without stripping comments.
+- **Skills** — search and toggle all 62 bundled skills for the selected agent,
+  load a profile's recommended set, and review the `find-skills` helper.
+
+Press **Save .env**, **Apply to &lt;agent&gt;**, **Save agent**, **Save config**,
+or **Save skills** in each view. The UI repeats the exact next commands
+(`docker compose up -d --build`, `docker compose up -d --force-recreate`,
+`./update.sh`) with copy buttons. See [Config service](#config-service) for
+profiles, agents, the HTTP API, and notes about existing volumes.
+
+#### Option B — edit the files directly
+
+```sh
+cp .env.example .env
+nano .env           # DEEPINFRA_API_KEY, dashboard login, optional Telegram
+```
 
 **This file is authoritative.** It is gitignored, and on every start the
 container copies its values over `/opt/data/.env`, so it beats anything the
@@ -61,7 +113,9 @@ HERMES_DASHBOARD_BASIC_AUTH_USERNAME=admin
 HERMES_DASHBOARD_BASIC_AUTH_PASSWORD=change-me
 ```
 
-Leave the password empty to keep the seeded `admin`/`admin` fallback.
+Leave the password empty to keep the seeded `admin`/`admin` fallback. If you
+want a different persona, profile definition files live in
+`configservice/profiles/`; the config service applies them for you.
 
 ### 3. Build and start
 
@@ -163,6 +217,133 @@ Then message the bot. It should answer with search-backed replies.
 
 ---
 
+## Config service
+
+`./config-service` starts a small local web service for configuring the repo
+before you build (or before a fresh volume's first boot). It uses only the
+Python standard library and writes the same files you would edit by hand.
+
+```sh
+./config-service                     # http://127.0.0.1:9120
+./config-service --port 9130         # different port
+./config-service --root /path/to/repo
+./config-service --host 0.0.0.0      # LAN access — set a firewall rule first
+```
+
+### Startup behaviour
+
+- If `.env` is missing, it is created from `.env.example` (mode `0600`) on
+  startup and on the first request.
+- If `.env` already exists, it is left as-is.
+- **Admin** is the built-in default Hermes profile (`seed/` → `/opt/data`). It
+  always exists and has **no Telegram bot account**. If an older `.env` still
+  contains Admin Telegram credentials, the Profiles panel offers a one-click
+  **Move bot to a new agent** migration.
+- Each named agent gets its own Hermes home at `seed/profiles/<id>/` with
+  `config.yaml`, `.env`, `SOUL.md`, and `profile.yaml` (plus `agent.json` for
+  config-service metadata). Only that agent's `.env` holds its
+  `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS`. One bot per agent.
+- The UI is responsive: sidebar navigation on desktop, a compact top tab strip
+  and single-column cards on phones/tablets.
+- All edits are textual: comments, section headings, ordering, and untouched
+  optional (`# KEY=`) lines survive. No YAML round-trip strips comments.
+- The service only edits host files (`./.env`, `seed/config.yaml`,
+  `seed/SOUL.md`, `seed/profiles/...`); it never calls Docker. The UI shows the
+  exact commands to apply changes.
+- It binds `127.0.0.1:9120` by default with no authentication. Keep it on
+  loopback; do not expose it to the internet.
+
+### What it edits
+
+| UI view | Writes to | Notes |
+|---|---|---|
+| Environment | `./.env` + shared keys in every `seed/profiles/*/.env` | All shared keys from `.env.example` grouped by section, secret fields masked, optional commented keys activated only when filled, custom `KEY=value` rows. Provider keys sync to named agents; bot/dashboard/channel keys stay per-agent/admin. |
+| Profiles → Active agents | `seed/profiles/<id>/` | Create/delete named agents; edit display name and per-agent `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS`. Admin is always present and locked with no bot. |
+| Profiles → Templates | `seed/SOUL.md` + `seed/config.yaml` (Admin) or `seed/profiles/<id>/` | **Apply to `<agent>`** replaces the selected agent's persona, `agent.system_prompt` block, and `skills.disabled`. **Add new agent** creates a separate profile home from that template. |
+| Agent config | selected agent's `config.yaml` | `model.provider`, `model.default`, `model.base_url`, `model.api_mode`, `agent.reasoning_effort`, `approvals.mode`, `web.search_backend`, `web.keyless_fallback`, and display/telemetry booleans; named agents also have `platforms.telegram.enabled`. |
+| Skills | selected agent's `config.yaml` | Search/toggle all bundled skills, load a profile's recommendation, write `skills.disabled`. |
+
+Fresh volumes get everything copied from `seed/` on first boot. Existing
+volumes keep their live `/opt/data/config.yaml`, `SOUL.md`, `.env`, sessions,
+and workspace; new `seed/profiles/<id>/` directories are added without
+overwriting existing agent folders by `seed-and-run.sh` on container start (and
+by `./update.sh`). To reset an existing profile/agent, copy the changed files
+into the volume or start from a fresh volume (`docker compose down -v` destroys
+the volume). `.env` is the exception: it syncs to the volume live via `envsync`,
+and new values apply with `docker compose up -d --force-recreate`.
+
+### Profiles and agent templates
+
+Each template ships a tailored `SOUL.md` (in `configservice/profiles/`), an
+always-on system prompt, and a recommended skill set:
+
+| Profile | Focus | Skills | Example skills |
+|---|---|---|---|
+| **Assistant** | Office operations | 33 | `email-inbox-triage`, `microsoft-office`, `pdf`, `meeting-action-items`, `architecture-diagram` |
+| **Finance** | Models & valuation | 27 | `3-statement-model`, `dcf-model`, `comps-analysis`, `lbo-model`, `excel-author` |
+| **Lawyer** | Legal & compliance | 20 | `grounded-citations`, `document-to-action-items`, `pdf`, `simple-english`, `email-inbox-triage` |
+| **Marketing** | Campaigns & growth | 22 | `humanizer`, `popular-web-designs`, `claude-design`, `youtube-content`, `xurl` |
+| **Developer** | Software engineering | 30 | `codebase-inspection`, `test-driven-development`, `systematic-debugging`, `github`, `requesting-code-review` |
+| **Industry** | Operations & supply chain | 26 | `excel-author`, `maps`, `product-price-monitor`, `live-dashboard`, `meeting-action-items` |
+| **Research** | Cited briefs & monitoring | 18 | `arxiv`, `grounded-citations`, `searxng-search`, `rss-feeds`, `competitor-news-monitor` |
+| **Creative** | Design, visuals & media | 20 | `claude-design`, `baoyu-infographic`, `manim-video`, `p5js`, `popular-web-designs` |
+
+Every template includes **`find-skills`**, the skill-discovery helper installed
+with:
+
+```sh
+npx skills add https://github.com/vercel-labs/skills --skill find-skills
+```
+
+A copy is bundled at `seed/skills/productivity/find-skills/SKILL.md` so the
+agent can discover and install additional skills with `npx skills find <query>`
+and `npx skills add <owner/repo@skill>`. To make another installed skill
+available to Hermes, place it under `seed/skills/<category>/<name>/SKILL.md`
+and run `./update.sh` (or rebuild on a fresh volume). The Skills view lets you
+enable/disable any of the 62 bundled skills per selected agent too.
+
+### Active agents and Telegram bots
+
+- **Admin** (id `admin`) is the built-in default Hermes profile. It is always
+  listed in the Active agents panel, cannot be deleted, and has **no Telegram
+  bot account**. Apply a template to Admin to set its persona and skills.
+- **Named agents** are created from a template with **Add new agent** or
+  **Create agent**. Each gets a unique id/folder under `seed/profiles/<id>/`
+  containing its own `SOUL.md`, `config.yaml`, `.env`, `profile.yaml`, memory,
+  sessions, and skills. Rename it or set its Telegram bot in the selected-agent
+  panel; **Delete agent** removes its folder (Admin cannot be deleted).
+- Each named agent's `.env` keeps its own `TELEGRAM_BOT_TOKEN` and
+  `TELEGRAM_ALLOWED_USERS`; one bot per agent. Shared provider keys such as
+  `DEEPINFRA_API_KEY` are mirrored from the root `.env` whenever you save the
+  Environment view. Hermes' multiplexed gateway serves all active agents.
+- If you upgraded from the single-agent setup and root `.env` still has
+  Telegram credentials, Admin shows a **Move bot to a new agent** button that
+  copies them into a new named agent and clears them from Admin.
+
+### HTTP API (optional, for scripts)
+
+The UI is a thin client over these JSON routes on the same port:
+
+| Method | Route | Body |
+|---|---|---|
+| `GET` | `/api/health` | — |
+| `GET` | `/api/state` | — (env schema/values, config settings, profiles, active agents, skills) |
+| `POST` | `/api/env` | `{"values": {"KEY": "value"}, "remove": ["OLD_KEY"]}` — syncs shared keys to agents |
+| `POST` | `/api/config` | `{"agent": "admin"\|"<id>", "settings": {"agent.reasoning_effort": "medium"}}` |
+| `POST` | `/api/skills` | `{"agent": "admin"\|"<id>", "enabled": ["pdf", "find-skills"]}` (or `"disabled"`) |
+| `POST` | `/api/profile` | `{"id": "finance", "agent": "admin"\|"<id>"}` — apply a template |
+| `POST` | `/api/agents` | `{"template": "finance", "name": "Finance Bot", "telegram_bot_token": "…", "telegram_allowed_users": "123"}` — create a named agent |
+| `POST` | `/api/agents/update` | `{"id": "<id>", "name": "…", "telegram_bot_token": "…", "telegram_allowed_users": "…"}` |
+| `POST` | `/api/agents/delete` | `{"id": "<id>"}` — Admin cannot be deleted |
+| `POST` | `/api/agents/migrate-bot` | `{"template": "industry", "name": "Industry Agent"}` — move legacy Admin Telegram creds to a new agent |
+
+Errors return `{"ok": false, "error": "..."}` with HTTP 400. For tests or
+isolated runs, set `HERMES_CONFIG_ROOT` (or `--root`) plus optional
+`HERMES_ENV_FILE`, `HERMES_CONFIG_PATH`, `HERMES_SOUL_PATH`,
+`HERMES_SKILLS_DIR`, and `HERMES_PROFILES_DIR` overrides.
+
+---
+
 ## Where everything is stored
 
 There are two places: your **repo folder** (files you edit and commit) and the
@@ -173,14 +354,17 @@ are deliberately separate so an update can never wipe your setup.
 
 | Path | What it is | In git? |
 |---|---|---|
-| `.env` | **Your local config**: model key, Telegram, dashboard login | no — copy from `.env.example` |
+| `.env` | **Your local config**: model key, Telegram, dashboard login | no — created by `./config-service` or copied from `.env.example` |
 | `.env.example` | The template, every value empty | yes |
+| `config-service` | Launcher for the local config web UI | yes |
+| `configservice/` | Config UI, templates (`profiles.json`, `profiles/*.md`), agent/env/YAML editors | yes |
 | `docker-compose.yml` | One service, the named volume, the dashboard port | yes |
 | `Dockerfile` | Hermes base + SearXNG + office toolchain | yes |
-| `seed/` | The starter profile copied into the volume **on first boot only** | yes |
-| `seed/config.yaml` | Model, agent settings, MCP servers, skills, approvals | yes |
-| `seed/SOUL.md` | The agent's persona and standing instructions | yes |
-| `seed/skills/` | 61 bundled skills | yes |
+| `seed/` | Admin profile + starter data copied into the volume **on first boot only** | yes |
+| `seed/config.yaml` | Admin model, agent settings, MCP servers, skills, approvals | yes |
+| `seed/SOUL.md` | Admin persona and standing instructions | yes |
+| `seed/profiles/` | Named agent homes created by the config service (`<id>/config.yaml`, `.env`, `SOUL.md`, `profile.yaml`) | yes |
+| `seed/skills/` | 62 bundled skills (including `find-skills`) | yes |
 | `seed/workspace/AGENTS.md` | The full operating manual the agent reads | yes |
 | `plugins/onboarding/` | The first-run popup (backend route + injected UI) | yes |
 | `plugins/webscraper/` | Web scraper plugin: 6 tools + `/scrape` (bundled, enabled) | yes |
@@ -198,9 +382,10 @@ folder, so a clone into `hermesagents/` creates **`hermesagents_office-agent-dat
 
 | Path inside the container | What it holds | How it gets there |
 |---|---|---|
-| `/opt/data/config.yaml` | **Live settings**: model, agent, approvals, `mcp_servers`, `skills.enabled`, `dashboard.basic_auth` (username + scrypt hash), `onboarding.seen` | copied from `seed/` once, then edited by you and the popup |
-| `/opt/data/.env` | **Live keys**, including the model key and dashboard login | kept identical to the host `.env` by `envsync` |
-| `/opt/data/SOUL.md` | The agent's persona, as it currently is | copied once from `seed/` |
+| `/opt/data/config.yaml` | **Admin live settings**: model, agent, approvals, `mcp_servers`, `skills.enabled`, `dashboard.basic_auth` (username + scrypt hash), `onboarding.seen` | copied from `seed/` once, then edited by you and the popup |
+| `/opt/data/.env` | **Shared live keys**, including the model key and dashboard login | kept identical to the host `.env` by `envsync` |
+| `/opt/data/SOUL.md` | The Admin persona, as it currently is | copied once from `seed/` |
+| `/opt/data/profiles/<id>/` | **Named agent homes**: their own `config.yaml`, `.env` (with that agent's Telegram bot), `SOUL.md`, memory, sessions, skills | copied once from `seed/profiles/`; new profile folders are added on start without overwriting existing ones |
 | `/opt/data/workspace/` | Your working files: `inbox/`, `work/`, `output/`, `templates/`, `archive/` | created by the seeder on every boot |
 | `/opt/data/workspace/AGENTS.md` | The operating manual (file naming, intake, approvals) | copied once from `seed/` |
 | `/opt/data/skills/` | Installed skills, one directory per skill | copied once; extended by `update.sh` |
@@ -361,8 +546,9 @@ cd hermesagents && ./update.sh
 
 It pulls the repo, rebuilds with `--pull` from
 `nousresearch/hermes-agent:stable`, recreates the container around the same
-volume, then copies missing skills and workspace folders into `/opt/data`. It
-reports the Hermes version before and after, plus the skill count.
+volume, then copies missing skills, new named agent profiles, and workspace
+folders into `/opt/data`. It reports the Hermes version before and after, plus
+the skill and new-agent counts.
 
 Nothing is reinstalled: `.env`, the dashboard login, sessions, workspace,
 SearXNG settings and plugin data stay in the volume.
@@ -431,12 +617,15 @@ To upgrade SearXNG, change `SEARXNG_REF` to a newer commit and rebuild.
 
 ## Skills and MCP servers
 
-**Skills:** all 61 shipped skills are seeded into the volume and enabled — no
-toggles to flip. On Linux the list shows 56: the four Apple/macOS skills
-(`apple-notes`, `apple-reminders`, `findmy`, `imessage`) are platform-gated, and
-`sdlc-review` only appears when the kanban toolset is on. Everything else loads
-on demand when a task matches its description; nothing is pinned into every
-prompt, so they cost no tokens until used.
+**Skills:** all 62 shipped skills are seeded into the volume and enabled by
+default — no toggles to flip unless you pick a profile in the config service. On
+Linux the list shows 57: the four Apple/macOS skills (`apple-notes`,
+`apple-reminders`, `findmy`, `imessage`) are platform-gated, and `sdlc-review`
+only appears when the kanban toolset is on. `find-skills` is included in every
+config-service profile and can discover/install more skills from the open agent
+skills ecosystem (`npx skills find <query>`). Everything loads on demand when a
+task matches its description; nothing is pinned into every prompt, so they cost
+no tokens until used.
 
 **MCP servers:** eight free, vendor-hosted servers are enabled by default. They
 need no account or API key, and Hermes connects to them at startup:
@@ -553,7 +742,26 @@ declare is not copied; add the line to `.env` yourself if you want it there.
 
 **Compose refuses to start: `.env` not found**
 The host `.env` is a bind mount, and compose is told not to create it (a
-missing file would become an empty directory). Run `cp .env.example .env`.
+missing file would become an empty directory). Run `./config-service` (it
+creates `.env` from `.env.example` on startup) or `cp .env.example .env`.
+
+**Config service port is already in use**
+Pick another port: `./config-service --port 9130` (or set
+`HERMES_CONFIG_PORT=9130`).
+
+**Applied a profile or created an agent but the running volume looks unchanged**
+Admin edits write to `seed/` (`seed/SOUL.md`, `seed/config.yaml`), which is
+copied into `/opt/data` only on a fresh volume. Named agents live in
+`seed/profiles/<id>/`; new agent folders are copied into `/opt/data/profiles/`
+on container start (and by `./update.sh`), but existing agent folders are never
+overwritten. Copy changed files into the volume or reset it with
+`docker compose down -v`.
+
+**Admin still has a Telegram bot after upgrading**
+Admin is the default profile and must have no bot. If root `.env` still has
+Telegram credentials, open Profiles and click **Move bot to a new agent** (or
+clear `TELEGRAM_BOT_TOKEN` / `TELEGRAM_ALLOWED_USERS` from `.env`). Set each
+named agent's bot token and allowed users in its Active agent card.
 
 **`./run: bad interpreter` or CRLF errors**
 The checkout got Windows line endings. `.gitattributes` forces LF; re-clone

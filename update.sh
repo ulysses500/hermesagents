@@ -179,8 +179,29 @@ docker compose exec -T "$CONTAINER" sh -c "
            /opt/data/workspace/output /opt/data/workspace/archive
   $copy"
 
+# Add agent profiles created in the repo that the volume does not have yet.
+# Existing agents are never overwritten (their live .env/config/SOUL/sessions
+# belong to the volume).
+profiles_added=$(docker compose exec -T "$CONTAINER" sh -c '
+  added=0
+  mkdir -p /opt/data/profiles
+  if [ -d /opt/seed/profiles ]; then
+    for p in /opt/seed/profiles/*; do
+      [ -d "$p" ] || continue
+      name=$(basename "$p")
+      if [ ! -d "/opt/data/profiles/$name" ]; then
+        cp -a "$p" "/opt/data/profiles/$name"
+        chmod 600 "/opt/data/profiles/$name/.env" 2>/dev/null || true
+        echo "[update] added agent profile: $name" >&2
+        added=$((added + 1))
+      fi
+    done
+  fi
+  echo "$added"')
+
 after=$(docker compose exec -T "$CONTAINER" sh -c 'find /opt/data/skills -name SKILL.md | wc -l')
 echo "[update] skills: $before -> $after"
+echo "[update] new agent profiles: $profiles_added"
 
 # Report, never apply. These files hold the dashboard hash, the MCP list, and
 # user customisations; a blind overwrite is how setups get lost.
